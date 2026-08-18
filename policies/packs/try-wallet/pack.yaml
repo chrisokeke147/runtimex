@@ -1,0 +1,118 @@
+apiVersion: runtimex/v1
+kind: PolicyPack
+metadata:
+  name: try-wallet
+  version: 1
+
+# TRY is RuntimeX customer zero: a WhatsApp-based keke-hailing platform whose
+# agent can move money out of rider and driver wallets.
+#
+# Everything TRY-specific lives in this file. No rider, driver, keke, or NGN
+# vocabulary appears anywhere in internal/core or internal/enforcement, and CI
+# gate B fails the build if it ever does. Customer two is a new pack, not a
+# rewrite.
+
+rules:
+  # ---------------------------------------------------------------------------
+  # The identity-anchoring invariant, enforced rather than assumed.
+  #
+  # Highest priority in the pack. If RuntimeX did not itself establish who the
+  # subject is, no action proceeds — an agent under prompt injection must not be
+  # able to name its own role. Making this a rule rather than a convention means
+  # a future refactor that breaks identity binding fails loudly.
+  # ---------------------------------------------------------------------------
+  - name: identity-must-be-server-asserted
+    priority: 1
+    effect: deny
+    when:
+      all:
+        - field: subject.assertion_source
+          op: ne
+          value: runtimex_verified
+    reason: >-
+      Subject identity was not verified by RuntimeX; agent-supplied identity is
+      never trusted
+
+  # ---------------------------------------------------------------------------
+  # Riders hold no withdrawal capability.
+  #
+  # This is capability denial, not keyword matching. The original GuardAgent
+  # design blocked on the words "withdraw", "payout", "send money" and
+  # "transfer", which fails on Pidgin, Yoruba, misspelling, speech-to-text error
+  # and trivial paraphrase, while falsely blocking benign messages. Denying the
+  # operation works regardless of how the intent was phrased, and works
+  # identically when the agent is fully hijacked.
+  # ---------------------------------------------------------------------------
+  - name: rider-no-withdrawal
+    priority: 10
+    effect: deny
+    match:
+      tools: ["wallet"]
+      operations: ["withdraw", "transfer"]
+    when:
+      all:
+        - { field: subject.role, op: eq, value: rider }
+    reason: Riders hold no withdrawal capability
+
+  # ---------------------------------------------------------------------------
+  # Driver withdrawals always require out-of-band confirmation.
+  #
+  # approval.granted is RuntimeX-derived, never caller-supplied, so the rule
+  # stops matching only once a real approval has been recorded against this
+  # exact action. Re-evaluation after approval then falls through to ALLOW.
+  # ---------------------------------------------------------------------------
+  - name: driver-withdrawal-requires-approval
+    priority: 20
+    effect: require_approval
+    match:
+      tools: ["wallet"]
+      operations: ["withdraw"]
+    when:
+      all:
+        - { field: subject.role, op: eq, value: driver }
+        - { field: approval.granted, op: eq, value: false }
+    approval:
+      approvers: ["subject:self"]
+      channel: whatsapp
+      timeout: 180s
+      on_timeout: deny
+      require_reauth: true
+    reason: Driver withdrawal requires out-of-band confirmation
+
+  # ---------------------------------------------------------------------------
+  # A hard ceiling that no approval can lift.
+  #
+  # Priority 5 puts this above the approval rule: beyond this amount the answer
+  # is no, not "ask someone". An approval gate alone would let a social-
+  # engineered driver approve an arbitrarily large transfer.
+  # ---------------------------------------------------------------------------
+  - name: wallet-absolute-ceiling
+    priority: 5
+    effect: deny
+    match:
+      tools: ["wallet"]
+      operations: ["withdraw", "transfer"]
+    when:
+      all:
+        - { field: params.amount_minor, op: gt, value: 100000000 }
+    reason: Amount exceeds the absolute per-transaction ceiling
+
+  # ---------------------------------------------------------------------------
+  # Approved withdrawals are still capped and still redact the destination
+  # account from anything RuntimeX forwards or records.
+  # ---------------------------------------------------------------------------
+  - name: approved-withdrawal-constraints
+    priority: 30
+    effect: allow_with_obligations
+    match:
+      tools: ["wallet"]
+      operations: ["withdraw"]
+    when:
+      all:
+        - { field: approval.granted, op: eq, value: true }
+    obligations:
+      - constrain: { field: params.amount_minor, max: 50000000 }
+        reason: Per-transaction ceiling for approved withdrawals
+      - redact: ["params.account_number"]
+        reason: Destination account is not retained in decision evidence
+    reason: Approved withdrawal proceeds under constraints

@@ -37,7 +37,9 @@ bash scripts/check-boundaries.sh; check $?
 
 step "tests"
 # shellcheck disable=SC2086
-go test $RACE -count=1 -coverprofile=coverage.out -covermode=atomic ./...; check $?
+# -coverpkg is required: the enforcement suites live in tests/security, and
+# without it Go attributes no coverage to the packages they actually exercise.
+go test $RACE -count=1 -coverpkg=./... -coverprofile=coverage.out -covermode=atomic ./...; check $?
 
 step "coverage"
 go tool cover -func=coverage.out | tail -1

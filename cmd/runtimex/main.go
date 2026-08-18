@@ -1,9 +1,7 @@
 // Command runtimex is the RuntimeX binary.
 //
-// P0 status: only the version command exists. The serve, migrate, policy,
-// verify, and mcp subcommands arrive with the milestones that implement them;
-// they are deliberately absent rather than stubbed, so that a command which
-// exists always does what it says.
+// Commands are added only when the capability behind them exists. A command
+// that is present always does what it says.
 package main
 
 import (
@@ -25,51 +23,65 @@ import (
 var Version = "dev"
 
 func main() {
-	if err := run(os.Args[1:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "runtimex:", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string, out io.Writer) error {
-	fs := flag.NewFlagSet("runtimex", flag.ContinueOnError)
-	fs.SetOutput(out)
-	fs.Usage = func() {
+func run(args []string, out, errOut io.Writer) error {
+	if len(args) == 0 {
 		fmt.Fprint(out, usage)
-	}
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-
-	if fs.NArg() == 0 {
-		fs.Usage()
 		return fmt.Errorf("no command given")
 	}
 
-	switch cmd := fs.Arg(0); cmd {
+	switch cmd := args[0]; cmd {
 	case "version":
-		fmt.Fprintf(out, "runtimex %s (%s %s/%s)\n",
-			Version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
-		if bi, ok := debug.ReadBuildInfo(); ok {
-			for _, s := range bi.Settings {
-				if s.Key == "vcs.revision" {
-					fmt.Fprintf(out, "commit %s\n", s.Value)
-				}
-			}
-		}
+		return cmdVersion(out)
+	case "serve":
+		return cmdServe(args[1:], out, errOut)
+	case "verify":
+		return cmdVerify(args[1:], out)
+	case "policy":
+		return cmdPolicy(args[1:], out)
+	case "help", "-h", "--help":
+		fmt.Fprint(out, usage)
 		return nil
 	default:
-		fs.Usage()
+		fmt.Fprint(out, usage)
 		return fmt.Errorf("unknown command %q", cmd)
 	}
+}
+
+func cmdVersion(out io.Writer) error {
+	fmt.Fprintf(out, "runtimex %s (%s %s/%s)\n",
+		Version, runtime.Version(), runtime.GOOS, runtime.GOARCH)
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range bi.Settings {
+			if s.Key == "vcs.revision" {
+				fmt.Fprintf(out, "commit %s\n", s.Value)
+			}
+		}
+	}
+	return nil
+}
+
+func newFlagSet(name string, out io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(out)
+	return fs
 }
 
 const usage = `RuntimeX - the authorization and accountability layer for consequential AI actions.
 
 Usage:
-  runtimex <command>
+  runtimex <command> [flags]
 
 Commands:
+  serve     Run the enforcement gateway
+  verify    Independently verify a decision evidence chain
+  policy    Compile and lint policy packs
   version   Print the build version
 
+Run "runtimex <command> -h" for command flags.
 `

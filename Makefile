@@ -26,7 +26,7 @@ test: ## Run all tests with the race detector
 
 .PHONY: cover
 cover: ## Run tests and report coverage
-	$(GO) test $(RACE) -count=1 -coverprofile=$(COVER) -covermode=atomic $(PKGS)
+	$(GO) test $(RACE) -count=1 -coverpkg=$(PKGS) -coverprofile=$(COVER) -covermode=atomic $(PKGS)
 	$(GO) tool cover -func=$(COVER) | tail -1
 
 .PHONY: bench

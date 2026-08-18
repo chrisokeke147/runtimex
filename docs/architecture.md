@@ -1,7 +1,8 @@
 # RuntimeX Architecture
 
-Status: **P0, day 1.** Implemented: the core domain kernel. Everything else is
-described here as intent and is marked as not yet built.
+Status: **P0 complete.** The enforcement kernel, policy engine, evidence chain,
+HTTP gateway and CLI are implemented. Items still marked "planned" are not
+built.
 
 ## What RuntimeX is
 
@@ -79,9 +80,10 @@ internal/
     decision/             Verdict, Reason, Obligation, Risk, Decision, Proof
     principal/            Tenant, Agent, Subject, AssertionSource
     tool/                 Tool, Operation, Sensitivity, Reversibility, Manifest
-  enforcement/           data plane: gateway, identity, action, policy,
-                         authorization, risk, tools, inspect, evidence,
-                         credentials, egress, telemetry
+  enforcement/           data plane, implemented: gateway, identity, policy
+                         (RXPolicy -> Cedar), risk, tools (registry +
+                         capabilities), evidence, pdp, credentials
+                         (interface only); planned: inspect, egress, action
   management/            control plane: registry, policyadmin, approvals,
                          audit, tenant, api
   adapters/mcp/          MCP is one adapter; core depends on none of these
@@ -105,6 +107,29 @@ Two layout notes:
   its query surface. Different write paths, retention, and threat models.
 - `core/` imports nothing from `enforcement/`, `management/`, `adapters/`, or
   `platform/`. CI Gate A enforces the direction.
+
+## Measured performance
+
+`go1.26.5 windows/amd64`, 4 vCPU. These are engineering measurements, not a
+marketed SLO.
+
+| Operation | Time | Allocs |
+|---|---|---|
+| `Decision.Validate` | 115 ns | 0 |
+| `ActionContract.Validate` | 3.1 us | 17 |
+| `Manifest.ComputeDigest` | 3.5 us | 12 |
+| `Parameters.Hash` | 6.8 us | 36 |
+| Cedar evaluation, 7 rules | 16.3 us | 96 |
+| **`PDP.Decide`, full path** | **2.31 ms** | 156 |
+| `PDP.Decide`, early rejection | 2.13 ms | 24 |
+
+The full path is dominated by the durable fsync: the early-rejection benchmark
+does almost no work and still costs 2.13 ms. Decision *compute* is therefore
+about 180 us, and the remaining ~2.1 ms buys the guarantee that evidence is on
+disk before a permitting verdict is returned.
+
+Batched group-commit is the scaling lever, and it trades exactly that guarantee.
+That trade should be made deliberately, not inherited.
 
 ## Core domain model (implemented)
 
@@ -147,7 +172,8 @@ cannot leak content.
 2. The security boundary is outside the model. No decision derives from model
    self-report.
 3. The agent should not hold the downstream credential. RuntimeX brokers it.
-   *(Interface only in P0 — see [security.md](security.md).)*
+   **Interface only in P0** — RuntimeX is advisory for directly-credentialed
+   tools. See [security.md](security.md).
 4. Data-plane credentials cannot alter policy.
 5. Policy bundles are signed and version-pinned; downgrades are rejected.
 6. Audit is append-only and hash-chained, written before execution is permitted.
@@ -164,16 +190,20 @@ cannot leak content.
 | Read-only / low sensitivity | **Fail open**, with alerting and a recorded decision |
 | Control plane unreachable | Keep enforcing from the cached signed bundle (24 h TTL), then degrade to fail closed |
 
-Bundles are signed, so serving from cache is safe. This degradation-by-
-consequence-class posture is not yet implemented; the `Reversibility` field it
-depends on is.
+Bundles are signed, so serving from cache is safe.
+
+The consequence-class split **is implemented** for policy-evaluation failure:
+`Operation.Consequential()` selects deny-on-error for sensitive or irreversible
+operations and allow-on-error with a recorded reason for the rest. Cached-bundle
+serving during a control-plane outage is not, because there is no control plane
+yet.
 
 ## Technology
 
 | Component | Choice | Reason |
 |---|---|---|
 | Gateway and PDP | Go | One language across gateway, control plane, and CLI; single static binary for self-hosted and air-gapped deployment; large hiring pool. At a 3 ms budget with no allocation-heavy inner loop, GC overhead is noise. |
-| Policy engine | Cedar (planned) | Authorization-specific rather than general-purpose; substantially faster than Rego; formally analysable, so properties like "no policy permits transfer without approval" can be proven statically; embeddable as a library with no sidecar. |
+| Policy engine | **Cedar** (`cedar-go` v1.8.0) | Authorization-specific rather than general-purpose; substantially faster than Rego; formally analysable, so properties like "no policy permits transfer without approval" can be proven statically; embeddable as a library with no sidecar. |
 | Database | PostgreSQL (planned) | RLS, partitioning, JSONB, full-text. One database until it hurts. |
 | Events | Postgres outbox (planned) | Kafka at seed stage is an SRE job with no customer value. NATS JetStream if and when multi-region demands it. |
 | Deployment | Docker Compose (planned) | No Kubernetes until a measured constraint requires it. |

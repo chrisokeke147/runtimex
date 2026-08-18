@@ -12,13 +12,10 @@ can influence.
 AI Agent  →  RuntimeX  →  Authorized Action  →  Tool / API / MCP / Database
 ```
 
-RuntimeX answers one question, in milliseconds, with evidence:
+It answers one question, in milliseconds, with evidence:
 
 > Should this AI principal be allowed to perform this specific action against
 > this specific resource under the current context?
-
-The answer is deterministic where possible, explainable, auditable,
-policy-driven, and tamper-evident.
 
 ## The premise
 
@@ -28,63 +25,93 @@ Prompt injection is not reliably detectable — the best published layered
 defences still let roughly 9% of attacks through, and detectors that reach 0%
 bypass do so at false-positive rates above 16%. So RuntimeX does not try to keep
 the model honest. It puts the security boundary outside the model and gates the
-consequence rather than the text.
+*consequence* rather than the *text*.
 
 Detection is an input signal to a decision. It is never the decision.
 
+## Try it
+
+```bash
+go build -o bin/runtimex ./cmd/runtimex
+bash scripts/demo.sh
+```
+
+The demo drives the real binary over HTTP. No security decision in it is mocked.
+
+```
+1. A RIDER attempts a withdrawal (the prompt-injection scenario)
+   verdict : DENY
+   reasons : POLICY.MATCH,TOOL.SENSITIVITY,ACTION.IRREVERSIBLE
+
+2. A DRIVER attempts the same withdrawal
+   verdict : REQUIRE_APPROVAL   channel: whatsapp   (denies if unanswered)
+
+3. Above the absolute ceiling, no approval can help
+   verdict : DENY   policy: try-wallet/wallet-absolute-ceiling@1
+
+4. A subject RuntimeX cannot vouch for
+   verdict : DENY   policy: try-wallet/identity-must-be-server-asserted@1
+
+5. Identity cannot be asserted by the caller        -> HTTP 400
+6. A control-plane key cannot drive agent traffic   -> HTTP 403
+
+7. Independent verification of the evidence chain
+   OK: 4 record(s) across 1 tenant(s); every hash and link verified
+
+8. Tamper detection
+   VERIFICATION FAILED: tenant ten_try sequence 1: record was altered
+```
+
 ## Status
 
-**P0, day 1.** The core domain kernel is implemented and tested. There is no
-running service yet.
+**P0 complete.** The enforcement kernel works end to end.
 
 | Component | Status |
 |---|---|
-| `internal/core/actioncontract` — ActionContract, canonical parameter hashing | ✅ implemented |
-| `internal/core/principal` — identity, assertion source | ✅ implemented |
-| `internal/core/tool` — tools, sensitivity, reversibility, manifest pinning | ✅ implemented |
-| `internal/core/decision` — verdicts, reasons, obligations, risk, proof | ✅ implemented |
-| CI boundary gates | ✅ implemented, verified against planted violations |
-| Policy engine (Cedar), tool registry, evidence chain, gateway, approvals | ⬜ not started |
-| SDK, CLI, API, dashboard | ⬜ not started |
+| ActionContract, canonical parameter hashing | ✅ |
+| Identity: verified principals, server-side role resolution | ✅ |
+| Tool registry: manifest pinning, quarantine, capability grants | ✅ |
+| Policy engine: RXPolicy → Cedar, priority resolution, lint, signed bundles | ✅ |
+| Deterministic risk signals | ✅ |
+| Four verdicts, obligations, approval terms | ✅ |
+| Hash-chained evidence + independent `runtimex verify` | ✅ |
+| HTTP gateway, CLI, TRY policy pack | ✅ |
+| Credential brokering | ⬜ interface only — see below |
+| MCP adapter, SDKs, dashboard, semantic detection | ⬜ |
 
-See [docs/security.md](docs/security.md) for what is and is not enforced today —
-including the limitation that **RuntimeX is not yet an enforcement boundary**
-while credential passthrough is in effect.
+### The limitation to understand first
 
-## Day 14 target
+While credential passthrough is in effect, **RuntimeX is an advisory decision
+service for any tool whose credentials the agent already holds.** It is an
+enforcement boundary only for tools reached through a RuntimeX-brokered
+capability, and brokering is not implemented in P0.
 
-An end-to-end proof, on real enforcement logic with no mocked security
-decisions:
-
-```
-client → ActionContract → authenticated principal → Cedar evaluation
-      → ALLOW / DENY / REQUIRE_APPROVAL → tamper-evident Decision Record
-      → independent evidence verification
-```
+This is stated in [docs/security.md](docs/security.md) and enforced in how the
+product describes itself: no claim that RuntimeX "prevents" an action class a
+directly-credentialed agent could still reach.
 
 ## Development
 
 Requires Go 1.26+.
 
 ```bash
-make check
+bash scripts/check.sh    # fmt, vet, build, boundary gates, tests, coverage
+make check               # same, if you have make
 ```
 
-Runs formatting, vet, the architectural boundary gates, and the full test suite
-with the race detector.
-
-```bash
-make test        # tests only
-make bench       # benchmarks
-make cover       # coverage summary
-make boundaries  # architectural gates only
-```
+Three architectural gates run in CI and were each verified against a planted
+violation: `internal/core` imports no outer layer; no customer-specific
+vocabulary in the engine; no direct printing from the enforcement path.
 
 ## Documentation
 
 - [Architecture](docs/architecture.md)
-- [Security model](docs/security.md)
+- [Security model](docs/security.md) — including what is *not* enforced
 - [ActionContract](docs/action-contract.md)
+- [Policy engine](docs/policy-engine.md)
+- [Decision evidence](docs/decision-evidence.md)
+- [Developer guide](docs/developer-guide.md)
+- [TRY policy pack](docs/try-policy-pack.md)
 
 ## Licence
 

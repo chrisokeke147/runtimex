@@ -1,0 +1,60 @@
+apiVersion: runtimex/v1
+kind: PolicyPack
+metadata:
+  name: core-untrusted-content
+  version: 1
+
+# Engine-generic rules that carry no customer vocabulary and are safe to apply
+# to any deployment.
+
+rules:
+  # ---------------------------------------------------------------------------
+  # The EchoLeak rule.
+  #
+  # In CVE-2025-32711, a crafted email reached Microsoft 365 Copilot's context
+  # during routine summarisation, and the model followed the instructions hidden
+  # inside it — exfiltrating OneDrive, SharePoint and Teams data with no user
+  # interaction.
+  #
+  # Detection would not have stopped that, and RuntimeX does not claim it could.
+  # What stops it is refusing to let a consequential action execute unattended
+  # when the context that triggered it came from somewhere an attacker can
+  # write. The injection may still succeed at steering the model; the action
+  # still does not happen without a human.
+  #
+  # untrusted_content is derived from provenance, not asserted by the caller, so
+  # a compromised agent cannot clear it by omitting a field.
+  # ---------------------------------------------------------------------------
+  - name: untrusted-content-gates-sensitive-actions
+    priority: 15
+    effect: require_approval
+    when:
+      all:
+        - { field: context.untrusted_content, op: eq, value: true }
+        - { field: tool.sensitivity, op: gte, value: 3 }
+        - { field: approval.granted, op: eq, value: false }
+    approval:
+      approvers: ["role:operator"]
+      channel: webhook
+      timeout: 300s
+      on_timeout: deny
+      require_reauth: false
+    reason: >-
+      Consequential action was triggered by untrusted external content and
+      requires human confirmation
+
+  # ---------------------------------------------------------------------------
+  # Irreversible actions carrying detected secrets never proceed.
+  #
+  # There is no approval path here on purpose. A credential that reaches an
+  # irreversible external operation is already disclosed by the time anyone
+  # could approve it, so the only useful answer is no.
+  # ---------------------------------------------------------------------------
+  - name: no-secrets-in-irreversible-actions
+    priority: 2
+    effect: deny
+    when:
+      all:
+        - { field: tool.reversibility, op: eq, value: 3 }
+        - { field: classification, op: intersects, value: ["secret.credential", "secret.private_key", "secret.token"] }
+    reason: Detected credential material in the parameters of an irreversible action

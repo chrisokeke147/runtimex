@@ -38,7 +38,7 @@ jobs:
       # Race detector on by default: the decision path will be concurrent, and
       # a data race in an authorization cache is a security bug, not a flake.
       - name: Test
-        run: go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
+        run: go test -race -count=1 -coverpkg=./... -coverprofile=coverage.out -covermode=atomic ./...
 
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -1

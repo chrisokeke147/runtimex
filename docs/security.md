@@ -1,7 +1,7 @@
 # RuntimeX Security Model
 
-Status: **P0, day 1.** This document describes only what is implemented. Claims
-are added when the mechanism behind them is added, never before.
+Status: **P0 complete.** This document describes only what is implemented.
+Claims are added when the mechanism behind them is added, never before.
 
 ## The premise
 
@@ -26,8 +26,9 @@ Concretely, every enforcement decision must remain correct when:
 
 ## What is implemented today
 
-Day 1 delivers the domain kernel. These are the security properties that exist
-and are covered by tests.
+The enforcement kernel is complete and covered by tests that drive the real
+registry, the real Cedar engine, the real evidence writer, and the real HTTP
+gateway. No test stubs a security decision.
 
 ### Identity is verified, never claimed
 
@@ -62,11 +63,13 @@ no more than `MaxTTL` (15 minutes) after its request time. `CheckFresh` is
 separate from `Validate` because expiry is time-dependent and structural
 validity is not.
 
-The nonce is enforced against a replay cache at the enforcement layer, which is
-**not yet implemented**. Today the domain model guarantees a nonce is present
-and the window is bounded; it does not yet guarantee single use.
+The nonce is enforced against a replay cache in the PDP, and the gateway
+generates both nonce and expiry server-side so a caller cannot opt out of
+replay protection by supplying a fresh nonce each time.
 
-**Threat addressed (partially):** replay attacks. See "Known gaps".
+**Threat addressed:** replay attacks. A single-process cache bounds this to one
+instance; a multi-instance deployment needs a shared cache, which is why it is
+an interface.
 
 ### Tool manifests are pinned
 
@@ -173,13 +176,12 @@ ActionContract, and the passthrough implementation satisfies that same signature
 
 | Area | Status |
 |---|---|
-| Replay cache (nonce single-use enforcement) | Not implemented; nonce presence is validated, uniqueness is not |
-| Policy engine (Cedar evaluation) | Not implemented |
-| Tool registry persistence | Not implemented |
-| Evidence hash chain and WAL | Type fields exist; chain construction is not implemented |
-| Secret and PII detection | Not implemented |
-| Approval delivery channels | Interface designed; no adapter implemented |
-| Tenant isolation at the storage layer | Not implemented; no storage layer yet |
+| External anchoring of evidence roots | Not implemented. A party controlling the log for its whole lifetime could rewrite every record and recompute every hash. Defeating that needs a root published where they cannot reach it |
+| Durable storage (Postgres) | Not implemented. The registry and directory are in-memory and loaded at startup; evidence is a local append-only file |
+| Secret and PII detection | Not implemented. `classification` is a policy input with no populator, so the secrets rules cannot fire yet |
+| Destination allowlisting / SSRF guard | Not implemented. The risk signal exists but no egress layer evaluates it |
+| Approval delivery channels | Verdict, terms and recording work; no adapter carries the prompt to a human |
+| Distributed replay cache | Single-process only |
 | Semantic prompt-injection detection | Deliberately out of scope for P0 |
 | Memory, RAG, and context poisoning defences | Out of scope for P0; residual risk HIGH |
 | Agent-to-agent authorization | Out of scope for P0; residual risk HIGH |
@@ -197,6 +199,37 @@ These define the boundary of RuntimeX's responsibility.
    depth, not a replacement for it.
 5. RuntimeX is not a sandbox. For exec-class tools, the customer should sandbox
    as well.
+
+## Verified by test
+
+Every claim above maps to a named test in `tests/security` or a package test:
+
+| Property | Test |
+|---|---|
+| Full approval round trip on real enforcement | `TestDayOneProof` |
+| Capability denial survives role paraphrase | `TestRiderWithdrawalDenied` |
+| Approval cannot lift the absolute ceiling | `TestApprovalCannotLiftAbsoluteCeiling` |
+| Approval is bound to a parameter hash | `TestApprovalDoesNotTransferToDifferentParameters` |
+| Unverifiable subject is denied | `TestUnknownSubjectDenied` |
+| Agent-claimed role never reaches policy | `TestAgentClaimedRoleCannotSatisfyRoleRule` |
+| Nonce replay rejected | `TestNonceReplayRejected` |
+| Expired contract rejected | `TestExpiredContractRejected` |
+| Parameter substitution detected | `TestParameterSubstitutionRejected` |
+| Quarantine sits below policy | `TestQuarantinedToolDenied` |
+| Manifest drift surfaces as a typed error | `TestToolManifestDriftDenied` |
+| Missing capability denied | `TestMissingCapabilityDenied` |
+| Subject and tool resolution are tenant-scoped | `TestSubjectResolutionIsTenantScoped`, `TestToolResolutionIsTenantScoped` |
+| Evidence chains isolated per tenant | `TestEvidenceChainsAreIsolatedPerTenant` |
+| Six classes of tampering detected | `TestEvidenceTamperDetection`, `TestVerifyCommandDetectsTampering` |
+| Writer refuses a broken chain | `TestWriterRefusesBrokenChain` |
+| No parameter values in evidence or responses | `TestNoParameterValuesInEvidence`, `TestGatewayResponseCarriesNoParameterValues` |
+| Unverified role not recorded as verified | `TestUnverifiedRoleNotRecordedAsVerified` |
+| Broker refuses non-permitting decisions | `TestBrokerRefusesNonPermittingDecisions` |
+| Broker reports it is not enforcing | `TestBrokerReportsItIsNotEnforcing` |
+| Identity cannot be asserted in the request body | `TestGatewayRejectsIdentityAssertionsInBody` |
+| Key classes are separated | `TestGatewayRejectsWrongKeyClass` |
+| Denials are 200, unavailability is 503 | `TestGatewayReturns200ForDenials` |
+| Verifier agrees with writer independently | `TestVerifierAgreesWithWriterOnRealRecords` |
 
 ## Reporting
 

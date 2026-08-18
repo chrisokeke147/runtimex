@@ -8,7 +8,7 @@ import (
 
 func TestVersionCommand(t *testing.T) {
 	var out bytes.Buffer
-	if err := run([]string{"version"}, &out); err != nil {
+	if err := run([]string{"version"}, &out, &out); err != nil {
 		t.Fatalf("run(version): %v", err)
 	}
 	if !strings.HasPrefix(out.String(), "runtimex ") {
@@ -26,9 +26,9 @@ func TestDefaultVersionIsDev(t *testing.T) {
 
 func TestUnknownCommandFails(t *testing.T) {
 	var out bytes.Buffer
-	err := run([]string{"serve"}, &out)
+	err := run([]string{"bogus-command"}, &out, &out)
 	if err == nil {
-		t.Fatal("an unimplemented command succeeded; absent commands must fail loudly")
+		t.Fatal("an unknown command succeeded; absent commands must fail loudly")
 	}
 	if !strings.Contains(err.Error(), "unknown command") {
 		t.Errorf("error = %v", err)
@@ -40,7 +40,7 @@ func TestUnknownCommandFails(t *testing.T) {
 
 func TestNoCommandFails(t *testing.T) {
 	var out bytes.Buffer
-	if err := run(nil, &out); err == nil {
+	if err := run(nil, &out, &out); err == nil {
 		t.Error("running with no command succeeded")
 	}
 }
