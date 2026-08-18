@@ -1,0 +1,36 @@
+# Binaries
+/bin/
+/dist/
+runtimex
+runtimex.exe
+*.exe
+*.test
+
+# Go
+/vendor/
+*.out
+coverage.*
+
+# Env & secrets — never commit
+.env
+.env.*
+*.pem
+*.key
+!testdata/**/*.key
+secrets/
+
+# Local state
+*.db
+*.sqlite
+/data/
+/tmp/
+
+# Node / dashboard
+node_modules/
+.next/
+out/
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

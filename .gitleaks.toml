@@ -1,0 +1,18 @@
+title = "RuntimeX secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "runtimex-api-key"
+description = "RuntimeX API key"
+regex = '''rtx_(live|test)_[A-Za-z0-9]{32,}'''
+tags = ["runtimex", "key"]
+
+[allowlist]
+description = "Adversarial corpus and fixtures intentionally contain secret-shaped strings"
+paths = [
+  '''corpus/.*''',
+  '''.*/testdata/.*''',
+  '''internal/enforcement/inspect/.*_test\.go''',
+]

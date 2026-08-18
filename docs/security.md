@@ -1,0 +1,204 @@
+# RuntimeX Security Model
+
+Status: **P0, day 1.** This document describes only what is implemented. Claims
+are added when the mechanism behind them is added, never before.
+
+## The premise
+
+RuntimeX assumes the AI agent it protects is compromised.
+
+Not "may be compromised under unusual conditions" — compromised, now, by
+default. Prompt injection is not reliably detectable: the best published layered
+defences still let roughly 9% of attacks through, and the detectors that reach
+0% bypass do so at false-positive rates above 16%, which is unusable inline.
+
+So RuntimeX does not try to keep the model honest. It puts the security boundary
+outside the model, and gates the *consequence* rather than the *text*. A
+control that fails when the agent misbehaves is not a control, because the agent
+misbehaving is the scenario.
+
+Concretely, every enforcement decision must remain correct when:
+
+- the prompt is attacker-authored,
+- the retrieved context is attacker-authored,
+- the tool descriptions are attacker-authored,
+- and the agent is actively trying to get the action through.
+
+## What is implemented today
+
+Day 1 delivers the domain kernel. These are the security properties that exist
+and are covered by tests.
+
+### Identity is verified, never claimed
+
+`principal.Principal` carries an `AssertionSource`. Only
+`AssertionSourceRuntimeXVerified` returns true from `Trusted()`.
+
+Authorization code reads a subject's role through `TrustedSubjectRole()`, which
+returns `("", false)` unless RuntimeX established the attributes itself. The raw
+`SubjectRole()` accessor exists for logging and deliberately ignores trust; the
+two are pinned apart by test so that neither is "simplified" into the other.
+
+**Threat addressed:** agent impersonation, privilege escalation via
+self-asserted identity (OWASP ASI03).
+
+### Parameters are bound to the decision by hash
+
+`actioncontract.Parameters` canonicalizes to a deterministic encoding and hashes
+with SHA-256. `ActionContract.VerifyParametersHash()` recomputes and compares.
+
+The canonical encoding sorts object keys, preserves numeric literals exactly
+(via `json.Number` rather than `float64`), and deliberately does **not**
+normalize Unicode — the hash must bind the exact bytes that will be forwarded
+downstream, not a canonicalized approximation of them.
+
+**Threat addressed:** parameter substitution after authorization. Approval for a
+small transfer cannot be reused for a large one.
+
+### Requests are single-use and short-lived
+
+Every `ActionContract` requires a nonce of at least 16 characters and an expiry
+no more than `MaxTTL` (15 minutes) after its request time. `CheckFresh` is
+separate from `Validate` because expiry is time-dependent and structural
+validity is not.
+
+The nonce is enforced against a replay cache at the enforcement layer, which is
+**not yet implemented**. Today the domain model guarantees a nonce is present
+and the window is bounded; it does not yet guarantee single use.
+
+**Threat addressed (partially):** replay attacks. See "Known gaps".
+
+### Tool manifests are pinned
+
+`tool.Manifest.ComputeDigest()` hashes every model-visible field: tool name,
+tool description, and each operation's name, description, sensitivity,
+reversibility, and parameter schema. Fields are length-prefixed so adjacent
+values cannot be rearranged into a collision. Operations are sorted, so a benign
+reordering does not look like an attack.
+
+`VerifyDigest()` returns a distinct `*DriftError` so callers can quarantine
+rather than treating drift as a generic validation failure. `Status.Invocable()`
+is false for quarantined tools, and that check sits *below* policy: no policy or
+capability grant can resurrect a poisoned tool.
+
+**Threat addressed:** tool poisoning (OWASP ASI04, the CVE-2025-54136 pattern).
+This is a fully deterministic control with low residual risk.
+
+### Consequence class is declared, not guessed
+
+`Operation.Consequential()` is true when sensitivity is High or above, **or**
+when reversibility is anything other than Reversible. Either condition suffices.
+
+This single predicate selects fail-closed behaviour when RuntimeX cannot reach a
+decision. `SensitivityUnspecified` and `ReversibilityUnspecified` are invalid, so
+a tool that never declared its blast radius is not authorizable — the safe
+default cannot be inferred from a tool's name.
+
+### Policy is the authority; risk is a signal
+
+`decision.Risk` carries a score and a band. Nothing in the package converts a
+Risk into a Verdict, and that absence is deliberate and permanent. An opaque
+score that can independently block is unfalsifiable and un-auditable.
+
+Decision invariants enforced by `Decision.Validate()`:
+
+| Invariant | Why |
+|---|---|
+| `DENY` carries no obligations | A refusal that also carries instructions invites a caller to apply them and proceed |
+| `ALLOW_WITH_OBLIGATIONS` carries at least one obligation | Otherwise it is an unqualified allow wearing a stricter label |
+| `ALLOW_WITH_OBLIGATIONS` carries no approval obligation | It would execute while claiming approval was required |
+| `REQUIRE_APPROVAL` carries an approval requirement | The verdict blocks; the obligation says how to unblock |
+| Every non-`ALLOW` verdict carries at least one reason | A denial an operator cannot explain is a denial they will disable |
+| Risk band always matches risk score | A decision cannot display "low" while scoring 91 |
+
+`Verdict.PermitsExecution()` is false for `REQUIRE_APPROVAL`. There is
+deliberately no `IsDenied()` helper, so callers must ask the positive question
+and cannot treat "not denied" as "may proceed".
+
+### Approval timeouts deny
+
+`OnTimeoutDeny` is the only value `OnTimeout` accepts. There is no
+`OnTimeoutAllow`. A timeout that grants permission converts an approval gate
+into a delay, and an attacker only has to wait.
+
+### Obligations that do not exist cannot be written
+
+`ObligationKind.Valid()` accepts only `redact`, `constrain_parameter`, and
+`require_approval` — the three RuntimeX actually enforces. A policy referencing
+any other kind fails validation rather than being silently ignored. A silently
+dropped obligation is a security control that appears to exist and does not.
+
+### Architectural gates run in CI
+
+`scripts/check-boundaries.sh` enforces three invariants that code review
+reliably fails to catch as a codebase grows:
+
+- **Gate A** — `internal/core` imports no outer layer, so the kernel stays
+  independently testable and free of transport and storage concerns.
+- **Gate B** — no customer-specific vocabulary in `internal/core` or
+  `internal/enforcement`, so TRY stays customer zero rather than becoming the
+  product.
+- **Gate C** — no direct printing from the enforcement path, so parameter
+  content cannot reach logs.
+
+All three were verified to fail on a planted violation before being relied on.
+
+## Known gaps
+
+Stated plainly, because a security product that overstates its coverage is worse
+than one with a smaller footprint.
+
+### RuntimeX is not yet an enforcement boundary
+
+**This is the most important limitation in the system today.**
+
+While credential passthrough is in effect, RuntimeX is an *advisory decision
+service* for any tool whose credentials the agent already holds directly. It is
+an enforcement boundary only for tools reached through a RuntimeX-brokered
+capability.
+
+An agent with its own long-lived downstream credentials can route around
+RuntimeX entirely. No amount of policy correctness changes this.
+
+The credential broker interface is shaped for the end state — a capability is
+issued bound to a specific decision ID, with a TTL and a scope narrowed from the
+ActionContract, and the passthrough implementation satisfies that same signature
+— so call sites will not change when enforcement lands. Until it does:
+
+- residual risk for **policy bypass** is **MEDIUM**, and
+- no demo, deck, README, or dashboard tile may claim RuntimeX "prevents" an
+  action class that a directly-credentialed agent could still reach.
+
+### Not yet implemented
+
+| Area | Status |
+|---|---|
+| Replay cache (nonce single-use enforcement) | Not implemented; nonce presence is validated, uniqueness is not |
+| Policy engine (Cedar evaluation) | Not implemented |
+| Tool registry persistence | Not implemented |
+| Evidence hash chain and WAL | Type fields exist; chain construction is not implemented |
+| Secret and PII detection | Not implemented |
+| Approval delivery channels | Interface designed; no adapter implemented |
+| Tenant isolation at the storage layer | Not implemented; no storage layer yet |
+| Semantic prompt-injection detection | Deliberately out of scope for P0 |
+| Memory, RAG, and context poisoning defences | Out of scope for P0; residual risk HIGH |
+| Agent-to-agent authorization | Out of scope for P0; residual risk HIGH |
+
+## Security assumptions
+
+These define the boundary of RuntimeX's responsibility.
+
+1. The customer routes consequential tool calls through RuntimeX and does not
+   leave bypass credentials in the agent.
+2. Context sources are provenance-tagged. The SDK must make tagging the default
+   path, or `HasUntrustedContent()` reports false for genuinely untrusted input.
+3. The RuntimeX host and its key material are not compromised.
+4. Downstream tools enforce their own authentication. RuntimeX is defence in
+   depth, not a replacement for it.
+5. RuntimeX is not a sandbox. For exec-class tools, the customer should sandbox
+   as well.
+
+## Reporting
+
+Security issues should not be filed as public issues. A disclosure policy will
+be published with the first public release.
