@@ -1,8 +1,10 @@
 # Binaries
+# Anchored to the repo root: a bare "runtimex" pattern would also match the
+# cmd/runtimex/ source directory and silently drop it from the repo.
 /bin/
 /dist/
-runtimex
-runtimex.exe
+/runtimex
+/runtimex.exe
 *.exe
 *.test
 
