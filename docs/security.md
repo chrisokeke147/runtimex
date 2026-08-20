@@ -151,26 +151,45 @@ All three were verified to fail on a planted violation before being relied on.
 Stated plainly, because a security product that overstates its coverage is worse
 than one with a smaller footprint.
 
-### RuntimeX is not yet an enforcement boundary
+### Enforcement is per tool, and depends on enrollment
 
-**This is the most important limitation in the system today.**
+RuntimeX is an **enforcement boundary for enrolled tools** and an **advisory
+decision service for everything else.** The distinction is the single most
+important thing to understand about what the system guarantees.
 
-While credential passthrough is in effect, RuntimeX is an *advisory decision
-service* for any tool whose credentials the agent already holds directly. It is
-an enforcement boundary only for tools reached through a RuntimeX-brokered
-capability.
+A tool is *enrolled* when its downstream credential has been moved into
+RuntimeX's secret store (`credentials.Store`) and removed from the agent. For an
+enrolled tool, the agent calls `POST /v1/execute`; RuntimeX decides, and only on
+a permitting verdict does the `EnforcingBroker` issue a short-lived,
+decision-bound credential and perform the downstream call itself. A DENY or a
+REQUIRE_APPROVAL issues no credential, so the agent — which no longer holds the
+tool's secret — has nothing to fall back on. This is verified by
+`TestEnforcedDenyWithholdsCredentialAndCall` and
+`TestEnforcedApprovedActionUsesBrokeredCredential`: the downstream receives the
+brokered secret and never an agent-supplied one.
 
-An agent with its own long-lived downstream credentials can route around
-RuntimeX entirely. No amount of policy correctness changes this.
+For an **unenrolled** tool, RuntimeX cannot broker a credential. `/v1/execute`
+returns `tool_not_enrolled` rather than silently falling back to an ambient
+credential, and if the agent still holds that tool's secret it can route around
+RuntimeX entirely. No amount of policy correctness changes that.
 
-The credential broker interface is shaped for the end state — a capability is
-issued bound to a specific decision ID, with a TTL and a scope narrowed from the
-ActionContract, and the passthrough implementation satisfies that same signature
-— so call sites will not change when enforcement lands. Until it does:
+**The property RuntimeX cannot verify** is the second half of enrollment: that
+the customer actually removed the credential from the agent. Leaving a bypass
+credential in place is the #1 deployment mistake, and onboarding must call it out
+as such.
 
-- residual risk for **policy bypass** is **MEDIUM**, and
-- no demo, deck, README, or dashboard tile may claim RuntimeX "prevents" an
-  action class that a directly-credentialed agent could still reach.
+Residual risk for **policy bypass**:
+
+- **LOW** for an enrolled tool whose secret the agent no longer holds.
+- **MEDIUM** globally, because some tools will not be enrolled and some agents
+  will retain credentials they were meant to surrender.
+
+No demo, deck, README, or dashboard may claim RuntimeX "prevents" an action
+class for a tool that is not enrolled.
+
+The store is in-memory and static in P1 (loaded at startup like the registry and
+directory). `credentials.Store` has a single method, so Vault and cloud secret
+managers are later implementations that change nothing above that interface.
 
 ### Not yet implemented
 
@@ -224,8 +243,15 @@ Every claim above maps to a named test in `tests/security` or a package test:
 | Writer refuses a broken chain | `TestWriterRefusesBrokenChain` |
 | No parameter values in evidence or responses | `TestNoParameterValuesInEvidence`, `TestGatewayResponseCarriesNoParameterValues` |
 | Unverified role not recorded as verified | `TestUnverifiedRoleNotRecordedAsVerified` |
-| Broker refuses non-permitting decisions | `TestBrokerRefusesNonPermittingDecisions` |
-| Broker reports it is not enforcing | `TestBrokerReportsItIsNotEnforcing` |
+| Passthrough broker refuses non-permitting decisions | `TestBrokerRefusesNonPermittingDecisions` |
+| Passthrough broker reports it is not enforcing | `TestBrokerReportsItIsNotEnforcing` |
+| Enrolled DENY withholds credential and downstream call | `TestEnforcedDenyWithholdsCredentialAndCall` |
+| Enrolled REQUIRE_APPROVAL withholds the credential | `TestEnforcedApprovalRequiredWithholdsCredential` |
+| Approved action executes with the brokered secret | `TestEnforcedApprovedActionUsesBrokeredCredential` |
+| Obligations transform the forwarded payload before the call | `TestEnforcedConstraintCapsForwardedValue` |
+| Unenrolled tool is refused, not silently fallen back | `TestUnenrolledToolIsNotEnforced` |
+| Decision-only instance refuses execute | `TestDecisionOnlyInstanceRefusesExecute` |
+| Brokered secret never returned to the caller | `TestBrokeredSecretNeverReturnedToCaller` |
 | Identity cannot be asserted in the request body | `TestGatewayRejectsIdentityAssertionsInBody` |
 | Key classes are separated | `TestGatewayRejectsWrongKeyClass` |
 | Denials are 200, unavailability is 503 | `TestGatewayReturns200ForDenials` |

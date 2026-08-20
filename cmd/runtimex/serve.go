@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -11,7 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
 	"github.com/runtimex/runtimex/internal/enforcement/gateway"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
@@ -55,12 +58,14 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	registry := tools.NewRegistry()
 	dir := identity.NewDirectory()
 	approvals := pdp.NewMemoryApprovals()
+	store := credentials.NewStaticStore()
+	upstreams := map[string]credentials.Upstream{}
 
 	if *seed != "" {
 		if *seed != "try-wallet" {
 			return fmt.Errorf("serve: unknown seed %q", *seed)
 		}
-		if err := seedTryWallet(out, registry, dir); err != nil {
+		if err := seedTryWallet(out, registry, dir, store, upstreams); err != nil {
 			return err
 		}
 	}
@@ -75,7 +80,16 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		return err
 	}
 
-	srv, err := gateway.New(gateway.Options{Directory: dir, PDP: decider, Logger: logger})
+	// The enforcing broker is wired in only when secrets have been enrolled.
+	// Without enrolled tools RuntimeX stays decision-only, and /v1/execute says
+	// so rather than pretending to enforce.
+	gwOpts := gateway.Options{Directory: dir, PDP: decider, Logger: logger}
+	if len(upstreams) > 0 {
+		gwOpts.Broker = credentials.EnforcingBroker{Store: store}
+		gwOpts.Store = store
+		gwOpts.Upstreams = upstreams
+	}
+	srv, err := gateway.New(gwOpts)
 	if err != nil {
 		return err
 	}
@@ -157,7 +171,13 @@ const (
 // The subject directory is the identity-anchoring control made concrete: the
 // driver's role lives here, on the server, and the agent can only supply a
 // subject id to look up.
-func seedTryWallet(out io.Writer, registry *tools.Registry, dir *identity.Directory) error {
+func seedTryWallet(
+	out io.Writer,
+	registry *tools.Registry,
+	dir *identity.Directory,
+	store *credentials.StaticStore,
+	upstreams map[string]credentials.Upstream,
+) error {
 	wallet := tool.Tool{
 		ID:     "tl_wallet",
 		Name:   seedWalletTool,
@@ -253,19 +273,42 @@ func seedTryWallet(out io.Writer, registry *tools.Registry, dir *identity.Direct
 		return err
 	}
 
+	// Enroll the wallet secret so /v1/execute becomes an enforcement boundary
+	// for it. The secret lives in RuntimeX; the seeded agent holds no wallet
+	// credential of its own, which is the entire point of brokering.
+	if err := store.Enroll(seedTenant, seedWalletTool, seedWalletSecret); err != nil {
+		return err
+	}
+	upstreams[seedWalletTool] = demoUpstream{}
+
 	fmt.Fprintf(out, `seeded development scenario "try-wallet"
   tenant        %s
   agent         %s@%s
-  tool          %s (balance, topup, reverse_topup, withdraw, transfer)
+  tool          %s (balance, topup, reverse_topup, withdraw, transfer)  [ENROLLED]
   subjects      %s=driver  %s=rider  (%s is deliberately absent)
   data key      %s
   operator key  %s
 
-  These credentials are fixed and printed on purpose. They are development
-  values, not secrets, and seeding never runs unless -seed is given.
+  The wallet tool is enrolled: its downstream secret is held by RuntimeX and
+  brokered only on ALLOW, so POST /v1/execute is an enforcement boundary for it.
+  These development credentials are fixed and printed on purpose. Seeding never
+  runs unless -seed is given.
 
 `, seedTenant, seedAgentName, seedAgentVersion, seedWalletTool,
 		seedDriverID, seedRiderID, seedUnknownID, seedAgentKey, seedOperatorKey)
 
 	return nil
+}
+
+const seedWalletSecret = "dev-wallet-downstream-secret"
+
+// demoUpstream stands in for a payment rail in the seeded scenario. It echoes
+// what it was authorized to do and confirms it received a brokered credential,
+// without contacting anything real.
+type demoUpstream struct{}
+
+func (demoUpstream) Call(_ context.Context, ac actioncontract.ActionContract, cred string) (credentials.Result, error) {
+	brokered := cred == seedWalletSecret
+	body := fmt.Sprintf(`{"executed":%q,"credential_was_brokered":%t}`, ac.Qualified(), brokered)
+	return credentials.Result{Status: 200, Body: []byte(body)}, nil
 }

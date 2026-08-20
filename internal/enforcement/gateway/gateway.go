@@ -35,6 +35,7 @@ import (
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 )
@@ -45,20 +46,37 @@ const MaxBodyBytes = 1 << 20 // 1 MiB
 // DefaultContractTTL is how long a generated contract stays valid.
 const DefaultContractTTL = 5 * time.Minute
 
+// CapabilityTTL bounds a brokered credential's life on the execute path.
+//
+// Short by design: a brokered credential is a single-action authorization, not
+// a session. It only has to survive one downstream call.
+const CapabilityTTL = 30 * time.Second
+
 // Server serves the data-plane API.
 type Server struct {
-	dir    *identity.Directory
-	pdp    *pdp.PDP
-	log    *slog.Logger
-	nowFn  func() time.Time
-	newID  func() string
-	nonces func() string
+	dir       *identity.Directory
+	pdp       *pdp.PDP
+	broker    credentials.Broker
+	store     credentials.Store
+	upstreams map[string]credentials.Upstream // by tool name
+	log       *slog.Logger
+	nowFn     func() time.Time
+	newID     func() string
+	nonces    func() string
 }
 
 // Options configures a Server.
+//
+// Broker, Store and Upstreams are optional: without them the /v1/decide path
+// works exactly as before, and /v1/execute reports that enforced execution is
+// not configured. Supplying them is what turns RuntimeX from an advisory
+// decision service into an enforcement boundary for enrolled tools.
 type Options struct {
 	Directory *identity.Directory
 	PDP       *pdp.PDP
+	Broker    credentials.Broker
+	Store     credentials.Store
+	Upstreams map[string]credentials.Upstream
 	Logger    *slog.Logger
 	Now       func() time.Time
 }
@@ -72,12 +90,15 @@ func New(o Options) (*Server, error) {
 		return nil, errors.New("gateway: pdp is required")
 	}
 	s := &Server{
-		dir:    o.Directory,
-		pdp:    o.PDP,
-		log:    o.Logger,
-		nowFn:  o.Now,
-		newID:  func() string { return "act_" + pdp.NewNonce() },
-		nonces: pdp.NewNonce,
+		dir:       o.Directory,
+		pdp:       o.PDP,
+		broker:    o.Broker,
+		store:     o.Store,
+		upstreams: o.Upstreams,
+		log:       o.Logger,
+		nowFn:     o.Now,
+		newID:     func() string { return "act_" + pdp.NewNonce() },
+		nonces:    pdp.NewNonce,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -92,6 +113,7 @@ func New(o Options) (*Server, error) {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/decide", s.handleDecide)
+	mux.HandleFunc("POST /v1/execute", s.handleExecute)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleHealth)
 	return mux
@@ -183,18 +205,24 @@ type appView struct {
 	Reauth    bool     `json:"require_reauth"`
 }
 
-func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request) {
+// authorizeRequest authenticates the caller and builds a validated
+// ActionContract, or writes an error response and returns ok=false.
+//
+// Both /v1/decide and /v1/execute go through it, so the two endpoints agree on
+// exactly what a request means and how identity is resolved. Any divergence
+// would be a place for one path to be more permissive than the other.
+func (s *Server) authorizeRequest(w http.ResponseWriter, r *http.Request) (actioncontract.ActionContract, bool) {
 	key, err := s.authenticate(r)
 	if err != nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated", "a valid API key is required")
-		return
+		return actioncontract.ActionContract{}, false
 	}
 	if key.Class != identity.KeyClassDataPlane {
 		// A control-plane key must not be usable to drive agent traffic, and a
 		// data-plane key must not be usable to change policy. Separating them
 		// is what stops a leaked agent key from rewriting its own constraints.
 		writeError(w, http.StatusForbidden, "wrong_key_class", "this endpoint requires a data-plane key")
-		return
+		return actioncontract.ActionContract{}, false
 	}
 
 	var req decideRequest
@@ -202,13 +230,13 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "request body could not be parsed")
-		return
+		return actioncontract.ActionContract{}, false
 	}
 
 	params, err := actioncontract.ParametersFromJSON(req.Parameters)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_parameters", "parameters must be a JSON object")
-		return
+		return actioncontract.ActionContract{}, false
 	}
 
 	p := s.dir.Resolve(key, req.SubjectID, req.Session)
@@ -227,7 +255,7 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_action", "the action could not be normalized")
-		return
+		return actioncontract.ActionContract{}, false
 	}
 	ac.Destination = req.Destination
 	ac.Context.Environment = req.Environment
@@ -237,13 +265,21 @@ func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request) {
 			URI: src.URI, Kind: src.Kind, Untrusted: src.Untrusted,
 		})
 	}
+	return ac, true
+}
+
+func (s *Server) handleDecide(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.authorizeRequest(w, r)
+	if !ok {
+		return
+	}
 
 	out, err := s.pdp.Decide(r.Context(), ac)
 	if err != nil {
 		// RuntimeX could not decide. This is not a denial: the client must be
 		// able to tell the two apart, because an outage and a refusal call for
 		// opposite responses.
-		s.log.Error("decision failed", "error", err, "tenant", string(p.Tenant))
+		s.log.Error("decision failed", "error", err, "tenant", string(ac.Tenant))
 		writeError(w, http.StatusServiceUnavailable, "decision_unavailable",
 			"RuntimeX could not produce a decision")
 		return

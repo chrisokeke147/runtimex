@@ -103,3 +103,52 @@ func (Passthrough) Issue(_ context.Context, d decision.Decision, ttl time.Durati
 		Brokered:   false,
 	}, nil
 }
+
+// EnforcingBroker issues real, decision-bound downstream credentials.
+//
+// This is the broker that makes RuntimeX an enforcement boundary rather than an
+// advisory service — but only for enrolled tools. An enrolled tool's secret
+// lives in the Store and never in the agent, so a DENY leaves the agent with
+// nothing to fall back on. For an unenrolled tool the broker returns
+// ErrNotBrokered, and the caller is on the advisory path.
+//
+// The security property depends entirely on the deployment having moved the
+// downstream secret into the Store and removed it from the agent. RuntimeX
+// cannot verify the second half, which is why onboarding calls a leftover
+// bypass credential the #1 deployment mistake.
+type EnforcingBroker struct {
+	Store Store
+}
+
+// Issue implements Broker.
+func (b EnforcingBroker) Issue(_ context.Context, d decision.Decision, ttl time.Duration) (Capability, error) {
+	if !d.Verdict.PermitsExecution() {
+		// The withholding property: a denied or pending decision yields no
+		// capability, so an agent with no ambient credential cannot proceed.
+		return Capability{}, fmt.Errorf(
+			"credentials: refusing to issue a capability for a %s decision", d.Verdict)
+	}
+	if ttl <= 0 {
+		return Capability{}, errors.New("credentials: ttl must be positive")
+	}
+	if b.Store == nil {
+		return Capability{}, errors.New("credentials: enforcing broker has no secret store")
+	}
+
+	secret, err := b.Store.Secret(d.Tenant, d.ToolName)
+	if err != nil {
+		// Not enrolled: RuntimeX holds no secret for this tool. This is not an
+		// error the caller should swallow silently for an enrolled tool, so it
+		// is returned rather than degraded here; the execute path decides
+		// whether an unenrolled tool may fall back to ambient credentials.
+		return Capability{}, ErrNotBrokered
+	}
+
+	return Capability{
+		DecisionID: d.ID,
+		Scope:      d.Qualified(),
+		Token:      secret,
+		NotAfter:   d.DecidedAt.Add(ttl),
+		Brokered:   true,
+	}, nil
+}

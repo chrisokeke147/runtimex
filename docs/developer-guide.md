@@ -150,15 +150,31 @@ independently. See [decision-evidence.md](decision-evidence.md).
 
 See [policy-engine.md](policy-engine.md).
 
-## The limitation to understand before you rely on this
+## Two integration modes: decide vs. execute
 
-While credential passthrough is in effect, **RuntimeX is an advisory decision
-service for any tool whose credentials your agent already holds.** An agent with
-its own long-lived downstream credentials can skip the `/v1/decide` call
-entirely, and no policy prevents that.
+**`POST /v1/decide`** returns a verdict for your code to honour. Simple, but it
+is advisory: an agent that holds the downstream credential can ignore the verdict
+or skip the call. Use it when RuntimeX cannot hold the credential, and understand
+that it is a guard rail, not a wall.
 
-RuntimeX is an enforcement boundary only for tools reached through a
-RuntimeX-brokered capability. Brokering is not implemented in P0. See
+**`POST /v1/execute`** is the enforcement path. For an *enrolled* tool — one
+whose downstream secret you have moved into RuntimeX and removed from the agent —
+RuntimeX decides and, only on ALLOW, brokers a short-lived credential and makes
+the downstream call itself. Your agent never holds the secret, so a DENY is a
+wall, not a suggestion. The response tells you whether the call executed and
+whether the credential was brokered:
+
+```json
+{ "verdict": "ALLOW_WITH_OBLIGATIONS", "executed": true, "brokered": true,
+  "upstream_status": 200, "evidence_sequence": 7, "evidence_hash": "..." }
+```
+
+An unenrolled tool returns `tool_not_enrolled` (409) rather than silently falling
+back. A decision-only instance returns `execution_not_configured` (501).
+
+**The one thing RuntimeX cannot check for you:** that you actually removed the
+credential from the agent. If you leave it in place, the agent can bypass
+`/v1/execute` and RuntimeX is back to advisory for that tool. See
 [security.md](security.md).
 
 ## Not yet built

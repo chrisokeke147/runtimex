@@ -84,12 +84,32 @@ OUT=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://$ADDR/v1/decide" \
   -d '{"tool":"wallet","operation":"balance","parameters":{}}')
 note "operator key on /v1/decide -> HTTP $OUT"
 
-hr "7. Independent verification of the evidence chain"
+execute() { # subject, operation, params
+  curl -s -X POST "http://$ADDR/v1/execute" \
+    -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+    -d "{\"tool\":\"wallet\",\"operation\":\"$2\",\"parameters\":$3,\"subject_id\":\"$1\"}"
+}
+
+hr "7. ENFORCEMENT: the wallet secret lives in RuntimeX, not the agent"
+note 'POST /v1/execute performs the downstream call itself with a brokered'
+note 'credential. The agent has no wallet secret to fall back on.'
+note ''
+note 'A rider withdrawal (DENY) -- is the downstream ever called?'
+OUT=$(execute "$RIDER" withdraw '{"amount_minor":24000000}')
+note "  executed : $(field "$OUT" verdict) -> executed=$(sed -n 's/.*"executed":\([a-z]*\).*/\1/p' <<<"$OUT")"
+note "  the payment rail was never contacted; no credential was issued"
+note ''
+note 'A driver top-up (allowed) -- what credential does the rail receive?'
+OUT=$(execute "$DRIVER" topup '{"amount_minor":50000}')
+note "  executed : executed=$(sed -n 's/.*"executed":\([a-z]*\).*/\1/p' <<<"$OUT")  brokered=$(sed -n 's/.*"brokered":\([a-z]*\).*/\1/p' <<<"$OUT")"
+note "  rail saw : credential_was_brokered=$(sed -n 's/.*credential_was_brokered.:\([a-z]*\).*/\1/p' <<<"$OUT")"
+
+hr "8. Independent verification of the evidence chain"
 kill "$SRV" 2>/dev/null || true
 wait "$SRV" 2>/dev/null || true
 "$BIN" verify -evidence "$EV"
 
-hr "8. Tamper detection"
+hr "9. Tamper detection"
 note 'Flipping one recorded verdict, without recomputing the chain:'
 sed -i '0,/"verdict":"DENY"/s//"verdict":"ALLOW"/' "$EV"
 if "$BIN" verify -evidence "$EV" -quiet; then

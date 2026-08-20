@@ -55,10 +55,15 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 5. Identity cannot be asserted by the caller        -> HTTP 400
 6. A control-plane key cannot drive agent traffic   -> HTTP 403
 
-7. Independent verification of the evidence chain
-   OK: 4 record(s) across 1 tenant(s); every hash and link verified
+7. ENFORCEMENT: the wallet secret lives in RuntimeX, not the agent
+   A rider withdrawal (DENY)  -> executed=false, the rail was never contacted
+   A driver top-up (allowed)  -> executed=true, brokered=true
+                                 the rail received the credential the agent never held
 
-8. Tamper detection
+8. Independent verification of the evidence chain
+   OK: 6 record(s) across 1 tenant(s); every hash and link verified
+
+9. Tamper detection
    VERIFICATION FAILED: tenant ten_try sequence 1: record was altered
 ```
 
@@ -76,19 +81,28 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Four verdicts, obligations, approval terms | ✅ |
 | Hash-chained evidence + independent `runtimex verify` | ✅ |
 | HTTP gateway, CLI, TRY policy pack | ✅ |
-| Credential brokering | ⬜ interface only — see below |
+| Credential brokering (`/v1/execute`, enforcing broker) | ✅ per enrolled tool — see below |
 | MCP adapter, SDKs, dashboard, semantic detection | ⬜ |
 
-### The limitation to understand first
+### Enforcement is per tool
 
-While credential passthrough is in effect, **RuntimeX is an advisory decision
-service for any tool whose credentials the agent already holds.** It is an
-enforcement boundary only for tools reached through a RuntimeX-brokered
-capability, and brokering is not implemented in P0.
+RuntimeX is an **enforcement boundary for enrolled tools** and an **advisory
+decision service for everything else.**
 
-This is stated in [docs/security.md](docs/security.md) and enforced in how the
-product describes itself: no claim that RuntimeX "prevents" an action class a
-directly-credentialed agent could still reach.
+An enrolled tool's downstream secret lives in RuntimeX, not the agent. The agent
+calls `POST /v1/execute`; RuntimeX decides, and only on ALLOW does it broker a
+short-lived, decision-bound credential and make the downstream call itself. A
+DENY issues no credential, so the agent has nothing to fall back on. The demo
+proves this live: a denied withdrawal never reaches the rail, and an approved
+top-up shows the rail receiving the brokered credential the agent never held.
+
+For an **unenrolled** tool RuntimeX cannot broker, so `/v1/execute` refuses
+rather than falling back, and an agent that kept that tool's credential can route
+around RuntimeX. RuntimeX cannot verify that the customer removed the credential
+from the agent — leaving one in place is the #1 deployment mistake.
+
+Policy-bypass residual risk: **LOW** for an enrolled tool, **MEDIUM** globally.
+Full detail in [docs/security.md](docs/security.md).
 
 ## Development
 
