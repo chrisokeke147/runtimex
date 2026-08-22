@@ -42,6 +42,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return cmdServe(args[1:], out, errOut)
 	case "verify":
 		return cmdVerify(args[1:], out)
+	case "anchor":
+		return cmdAnchor(args[1:], out)
 	case "policy":
 		return cmdPolicy(args[1:], out)
 	case "help", "-h", "--help":
@@ -80,6 +82,7 @@ Usage:
 Commands:
   serve     Run the enforcement gateway
   verify    Independently verify a decision evidence chain
+  anchor    Publish external anchors committing to the evidence chain
   policy    Compile and lint policy packs
   version   Print the build version
 

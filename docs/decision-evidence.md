@@ -110,15 +110,42 @@ attack:
 All six are covered by test: altered verdict, altered parameter hash, altered
 risk score, altered reason codes, removed record, forged head.
 
+## External anchoring
+
+The chain above is tamper-*evident*: altering a record breaks every hash after
+it. But a party who controls the log file for its whole life can rewrite every
+record and recompute every hash, and the internal check passes. Anchoring closes
+that gap.
+
+`runtimex anchor` computes, per tenant, the chain head and a domain-separated
+**Merkle root** over the record hashes, and publishes them to a separate sink
+(`FileAnchorer` now; S3 Object Lock or an external timestamping service in
+production). Run it periodically.
+
+`runtimex verify -anchors <file>` then confirms the chain still matches what was
+externally committed. A later rewrite of the evidence log — even a full,
+internally-consistent one that passes the ordinary chain check — no longer
+reproduces the anchored head and root, and the mismatch is reported. Truncation
+below an anchored sequence is caught the same way.
+
+The guarantee is only as strong as the sink: an anchor file on a host the
+attacker already controls buys little. The value is in shipping the anchor
+somewhere the operator cannot quietly rewrite. The mechanism, format, and
+verification are identical wherever it lands, and the verifier recomputes the
+Merkle root from its own implementation — it does not trust the producer's code.
+
+`TestAnchorCatchesConsistentRewrite` proves the headline property: a from-scratch
+rewrite of the whole log, rebuilt so it is internally valid, still fails anchor
+verification.
+
 ## What this does not yet do
 
-- No external anchoring. A party who controls the file for its whole lifetime
-  could rewrite every record and recompute every hash. Defeating that needs a
-  root published somewhere they do not control — daily Merkle roots to S3 Object
-  Lock, which is the next increment.
-- No signature over records. The chain proves internal consistency, not
-  authorship.
-- No WORM storage. The log is an ordinary file with ordinary permissions.
+- No signature over records or anchors. The chain proves internal consistency
+  and (with anchoring) continuity against an external commitment, not authorship.
+  Signed anchors are the next increment.
+- No WORM storage built in. The log and anchor file are ordinary files; pointing
+  the anchor sink at S3 Object Lock is a deployment step, not yet a code path.
 
-Stated plainly because a tamper-*evident* chain is not a tamper-*proof* one, and
-the difference is exactly what an auditor will ask about.
+Stated plainly because a tamper-*evident* chain plus anchoring is strong, but it
+is not the same as signed, WORM-backed records, and the difference is exactly
+what an auditor will ask about.

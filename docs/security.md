@@ -195,7 +195,7 @@ managers are later implementations that change nothing above that interface.
 
 | Area | Status |
 |---|---|
-| External anchoring of evidence roots | Not implemented. A party controlling the log for its whole lifetime could rewrite every record and recompute every hash. Defeating that needs a root published where they cannot reach it |
+| External anchoring of evidence roots | **Implemented** (`runtimex anchor`, `verify -anchors`): per-tenant chain head + Merkle root published to a separate sink, catching a full consistent rewrite or truncation. Guarantee depends on the sink being WORM/external; signed anchors and a built-in S3 Object Lock sink are the next increment |
 | Durable storage | **Implemented** for single-node via SQLite (`internal/persistence`, `serve -db`): registry, identity directory, secret enrollments, and approvals survive a restart, with storage-layer tenant isolation tested against the real database. Postgres (multi-tenant SaaS, row-level security) is a future backend behind the same interfaces. Still in-memory by default. |
 | Secret and PII detection | Not implemented. `classification` is a policy input with no populator, so the secrets rules cannot fire yet |
 | Destination allowlisting / SSRF guard | Not implemented. The risk signal exists but no egress layer evaluates it |

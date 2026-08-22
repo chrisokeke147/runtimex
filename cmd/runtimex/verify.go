@@ -30,6 +30,7 @@ import (
 func cmdVerify(args []string, out io.Writer) error {
 	fs := newFlagSet("verify", out)
 	path := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
+	anchorsPath := fs.String("anchors", "", "optional anchor file to check the chain against")
 	quiet := fs.Bool("quiet", false, "print only the result")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -67,6 +68,20 @@ func cmdVerify(args []string, out io.Writer) error {
 				t, tenants[t].count, tenants[t].head[:16])
 		}
 	}
+	if *anchorsPath != "" {
+		anchors, err := readAnchors(*anchorsPath)
+		if err != nil {
+			return err
+		}
+		if err := verifyAgainstAnchors(records, anchors); err != nil {
+			fmt.Fprintf(out, "ANCHOR VERIFICATION FAILED: %v\n", err)
+			return fmt.Errorf("evidence chain diverges from its anchors")
+		}
+		if !*quiet {
+			fmt.Fprintf(out, "checked against %d anchor(s) in %s\n", len(anchors), *anchorsPath)
+		}
+	}
+
 	fmt.Fprintf(out, "OK: %d record(s) across %d tenant(s); every hash and link verified\n",
 		len(records), len(tenants))
 	return nil
@@ -233,4 +248,118 @@ func verifyChains(records []verifiedRecord) (map[string]chainSummary, error) {
 		summaries[t] = chainSummary{count: len(rs), head: prev}
 	}
 	return summaries, nil
+}
+
+// anchorRecord mirrors the anchor on-disk format, declared here so the verifier
+// does not inherit the producer's encoding.
+type anchorRecord struct {
+	Tenant     string `json:"tenant"`
+	Sequence   uint64 `json:"sequence"`
+	Count      int    `json:"count"`
+	Head       string `json:"head"`
+	MerkleRoot string `json:"merkle_root"`
+	AnchoredAt string `json:"anchored_at"`
+}
+
+func readAnchors(path string) ([]anchorRecord, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open anchor file: %w", err)
+	}
+	defer f.Close()
+
+	var out []anchorRecord
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	line := 0
+	for sc.Scan() {
+		line++
+		raw := bytes.TrimSpace(sc.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		var a anchorRecord
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, fmt.Errorf("anchor line %d is invalid: %w", line, err)
+		}
+		out = append(out, a)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// independentMerkleRoot recomputes the Merkle root the same way the producer
+// does, but from this file's own implementation, so anchor verification does
+// not trust the producer's code. Domain-separated leaves (0x00) and nodes
+// (0x01), odd node paired with itself.
+func independentMerkleRoot(recordHashes []string) (string, error) {
+	if len(recordHashes) == 0 {
+		return "", nil
+	}
+	level := make([][]byte, 0, len(recordHashes))
+	for _, h := range recordHashes {
+		raw, err := hex.DecodeString(h)
+		if err != nil {
+			return "", fmt.Errorf("record hash %q is not hex: %w", h, err)
+		}
+		leaf := sha256.Sum256(append([]byte{0x00}, raw...))
+		level = append(level, leaf[:])
+	}
+	for len(level) > 1 {
+		next := make([][]byte, 0, (len(level)+1)/2)
+		for i := 0; i < len(level); i += 2 {
+			left := level[i]
+			right := left
+			if i+1 < len(level) {
+				right = level[i+1]
+			}
+			node := sha256.Sum256(append(append([]byte{0x01}, left...), right...))
+			next = append(next, node[:])
+		}
+		level = next
+	}
+	return hex.EncodeToString(level[0]), nil
+}
+
+// verifyAgainstAnchors independently confirms the chain still matches every
+// anchor. This catches a full, internally-consistent rewrite of the evidence
+// log, which verifyChains alone cannot.
+func verifyAgainstAnchors(records []verifiedRecord, anchors []anchorRecord) error {
+	byTenant := map[string][]verifiedRecord{}
+	for _, r := range records {
+		byTenant[r.Tenant] = append(byTenant[r.Tenant], r)
+	}
+	for t := range byTenant {
+		rs := byTenant[t]
+		sort.SliceStable(rs, func(i, j int) bool { return rs[i].Sequence < rs[j].Sequence })
+		byTenant[t] = rs
+	}
+
+	for _, a := range anchors {
+		rs := byTenant[a.Tenant]
+		if uint64(len(rs)) < a.Sequence {
+			return fmt.Errorf("tenant %s: chain has %d records but an anchor commits to sequence %d (records were removed)",
+				a.Tenant, len(rs), a.Sequence)
+		}
+		covered := rs[:a.Sequence]
+		hashes := make([]string, len(covered))
+		for i, r := range covered {
+			hashes[i] = r.Hash
+		}
+		root, err := independentMerkleRoot(hashes)
+		if err != nil {
+			return err
+		}
+		if head := covered[len(covered)-1].Hash; head != a.Head {
+			return fmt.Errorf("tenant %s sequence %d: head diverges from anchor (chain %s, anchored %s)",
+				a.Tenant, a.Sequence, head[:16], a.Head[:16])
+		}
+		if root != a.MerkleRoot {
+			return fmt.Errorf("tenant %s sequence %d: Merkle root diverges from anchor (chain %s, anchored %s)",
+				a.Tenant, a.Sequence, root[:16], a.MerkleRoot[:16])
+		}
+	}
+	return nil
 }
