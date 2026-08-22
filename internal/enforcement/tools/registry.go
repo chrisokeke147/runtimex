@@ -26,8 +26,6 @@ package tools
 import (
 	"errors"
 	"fmt"
-	"sync"
-
 	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
@@ -59,23 +57,29 @@ func (g Grant) key() string {
 	return string(g.Tenant) + "\x00" + g.AgentName + "\x00" + g.ToolName + "\x00" + g.Operation
 }
 
-// Registry stores tools and capability grants.
+// ErrToolNotFound reports that a tool does not exist for a tenant.
+var ErrToolNotFound = errors.New("tools: unknown tool")
+
+// Registry stores tools and capability grants and runs the pre-policy gates.
 //
-// The in-memory implementation is the real one for a single-node data plane:
-// tools and grants are distributed as part of a signed bundle, so the data
-// plane holds them rather than querying a database on the hot path. Durable
-// storage belongs to the control plane.
+// Storage is delegated to a Backend; the Registry holds the security logic —
+// digest pinning, quarantine, and the resolution order. The default backend is
+// in-memory, which is correct for a stateless data plane that loads its registry
+// from a signed bundle. A durable backend (see internal/persistence) is selected
+// at wiring time without changing anything here.
 type Registry struct {
-	mu     sync.RWMutex
-	tools  map[string]tool.Tool // tenant\x00toolName
-	grants map[string]struct{}
+	backend Backend
 }
 
+// NewRegistry builds a registry over an in-memory backend.
 func NewRegistry() *Registry {
-	return &Registry{
-		tools:  make(map[string]tool.Tool),
-		grants: make(map[string]struct{}),
-	}
+	return &Registry{backend: NewMemoryBackend()}
+}
+
+// NewRegistryWithBackend builds a registry over a specific backend, such as a
+// durable one.
+func NewRegistryWithBackend(b Backend) *Registry {
+	return &Registry{backend: b}
 }
 
 func toolKey(t principal.TenantID, name string) string { return string(t) + "\x00" + name }
@@ -93,10 +97,7 @@ func (r *Registry) Register(tenant principal.TenantID, t tool.Tool) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.tools[toolKey(tenant, t.Name)] = t
-	return nil
+	return r.backend.PutTool(tenant, t)
 }
 
 // Grant records a capability.
@@ -104,38 +105,31 @@ func (r *Registry) Grant(g Grant) error {
 	if g.Tenant == "" || g.AgentName == "" || g.ToolName == "" || g.Operation == "" {
 		return errors.New("tools: grant requires tenant, agent, tool and operation")
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.grants[g.key()] = struct{}{}
-	return nil
+	return r.backend.PutGrant(g)
 }
 
 // Revoke removes a capability.
 func (r *Registry) Revoke(g Grant) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	delete(r.grants, g.key())
+	_ = r.backend.DeleteGrant(g)
 }
 
 // Quarantine marks a tool unusable. Used when drift is detected and by
 // operators responding to an incident.
 func (r *Registry) Quarantine(tenant principal.TenantID, toolName string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	t, ok := r.tools[toolKey(tenant, toolName)]
-	if !ok {
-		return fmt.Errorf("tools: unknown tool %q", toolName)
+	if err := r.backend.SetToolStatus(tenant, toolName, tool.StatusQuarantined); err != nil {
+		return fmt.Errorf("tools: cannot quarantine %q: %w", toolName, err)
 	}
-	t.Status = tool.StatusQuarantined
-	r.tools[toolKey(tenant, toolName)] = t
 	return nil
 }
 
-// Tool returns a registered tool.
+// Tool returns a registered tool. A storage error is reported as "not found",
+// so callers that only need existence are not forced to handle it; the
+// security-critical read is Resolve, which surfaces errors.
 func (r *Registry) Tool(tenant principal.TenantID, name string) (tool.Tool, bool) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	t, ok := r.tools[toolKey(tenant, name)]
+	t, ok, err := r.backend.GetTool(tenant, name)
+	if err != nil {
+		return tool.Tool{}, false
+	}
 	return t, ok
 }
 
@@ -147,10 +141,16 @@ func (r *Registry) Tool(tenant principal.TenantID, name string) (tool.Tool, bool
 // reporting a missing capability, which would send an operator hunting in the
 // wrong place.
 func (r *Registry) Resolve(p principal.Principal, toolName, operation string) (tool.Tool, tool.Operation, error) {
-	r.mu.RLock()
-	t, ok := r.tools[toolKey(p.Tenant, toolName)]
-	r.mu.RUnlock()
-
+	t, ok, err := r.backend.GetTool(p.Tenant, toolName)
+	if err != nil {
+		// A storage failure is not a non-match. Reporting it as "unknown tool"
+		// would fail closed (the tool is unusable) while telling the operator
+		// the wrong thing; the detail carries the real cause.
+		return tool.Tool{}, tool.Operation{}, &ResolutionError{
+			Code:   decision.ReasonToolUnknown,
+			Detail: fmt.Sprintf("tool %q could not be read: %v", toolName, err),
+		}
+	}
 	if !ok {
 		return tool.Tool{}, tool.Operation{}, &ResolutionError{
 			Code:   decision.ReasonToolUnknown,
@@ -187,9 +187,13 @@ func (r *Registry) Resolve(p principal.Principal, toolName, operation string) (t
 	}
 
 	g := Grant{Tenant: p.Tenant, AgentName: p.Agent.Name, ToolName: toolName, Operation: operation}
-	r.mu.RLock()
-	_, granted := r.grants[g.key()]
-	r.mu.RUnlock()
+	granted, err := r.backend.HasGrant(g)
+	if err != nil {
+		return tool.Tool{}, tool.Operation{}, &ResolutionError{
+			Code:   decision.ReasonCapabilityMissing,
+			Detail: fmt.Sprintf("capability for %s.%s could not be read: %v", toolName, operation, err),
+		}
+	}
 	if !granted {
 		return tool.Tool{}, tool.Operation{}, &ResolutionError{
 			Code: decision.ReasonCapabilityMissing,

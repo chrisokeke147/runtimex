@@ -204,7 +204,7 @@ yet.
 |---|---|---|
 | Gateway and PDP | Go | One language across gateway, control plane, and CLI; single static binary for self-hosted and air-gapped deployment; large hiring pool. At a 3 ms budget with no allocation-heavy inner loop, GC overhead is noise. |
 | Policy engine | **Cedar** (`cedar-go` v1.8.0) | Authorization-specific rather than general-purpose; substantially faster than Rego; formally analysable, so properties like "no policy permits transfer without approval" can be proven statically; embeddable as a library with no sidecar. |
-| Database | PostgreSQL (planned) | RLS, partitioning, JSONB, full-text. One database until it hurts. |
+| Database | **SQLite** single-node (`modernc.org/sqlite`, pure Go) now; PostgreSQL for multi-tenant SaaS later, behind the same store interfaces | RLS, partitioning, JSONB, full-text. One database until it hurts. |
 | Events | Postgres outbox (planned) | Kafka at seed stage is an SRE job with no customer value. NATS JetStream if and when multi-region demands it. |
 | Deployment | Docker Compose (planned) | No Kubernetes until a measured constraint requires it. |
 | Dashboard | Next.js + TypeScript | Real decisions only. |

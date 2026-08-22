@@ -82,6 +82,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Hash-chained evidence + independent `runtimex verify` | ✅ |
 | HTTP gateway, CLI, TRY policy pack | ✅ |
 | Credential brokering (`/v1/execute`, enforcing broker) | ✅ per enrolled tool — see below |
+| Deterministic secret/PII detection populating `classification` | ✅ |
+| Durable storage (SQLite single-node; Postgres later, same interface) | ✅ `serve -db` |
 | MCP adapter, SDKs, dashboard, semantic detection | ⬜ |
 
 ### Enforcement is per tool

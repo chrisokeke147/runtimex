@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
+	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
@@ -22,6 +23,7 @@ import (
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 	"github.com/runtimex/runtimex/internal/enforcement/policy"
 	"github.com/runtimex/runtimex/internal/enforcement/tools"
+	"github.com/runtimex/runtimex/internal/persistence"
 )
 
 // cmdServe runs the enforcement gateway.
@@ -30,6 +32,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
 	packsDir := fs.String("packs", "policies", "directory to load policy packs from")
 	evidencePath := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
+	dbPath := fs.String("db", "", "SQLite file for durable state; in-memory (lost on restart) when empty")
 	seed := fs.String("seed", "", "seed a development scenario (\"try-wallet\"); no seeding when empty")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -56,17 +59,43 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	}
 	defer writer.Close()
 
-	registry := tools.NewRegistry()
-	dir := identity.NewDirectory()
-	approvals := pdp.NewMemoryApprovals()
-	store := credentials.NewStaticStore()
+	// Storage: durable when -db is given, in-memory otherwise. The enforcement
+	// logic is identical either way; only where the bytes live changes.
+	var (
+		registry  *tools.Registry
+		dir       *identity.Directory
+		approvals pdp.ApprovalStore
+		store     credentials.Store
+		enroller  secretEnroller
+	)
 	upstreams := map[string]credentials.Upstream{}
+
+	if *dbPath != "" {
+		db, err := persistence.Open(*dbPath)
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		registry = tools.NewRegistryWithBackend(db.ToolBackend())
+		dir = identity.NewDirectoryWithBackend(db.IdentityBackend())
+		approvals = db.ApprovalStore()
+		ss := db.SecretStore()
+		store, enroller = ss, ss
+		fmt.Fprintf(out, "durable state at %s\n", *dbPath)
+	} else {
+		registry = tools.NewRegistry()
+		dir = identity.NewDirectory()
+		approvals = pdp.NewMemoryApprovals()
+		ss := credentials.NewStaticStore()
+		store, enroller = ss, ss
+		fmt.Fprintln(out, "in-memory state (use -db to persist across restarts)")
+	}
 
 	if *seed != "" {
 		if *seed != "try-wallet" {
 			return fmt.Errorf("serve: unknown seed %q", *seed)
 		}
-		if err := seedTryWallet(out, registry, dir, store, upstreams); err != nil {
+		if err := seedTryWallet(out, registry, dir, enroller, upstreams); err != nil {
 			return err
 		}
 	}
@@ -167,6 +196,13 @@ const (
 	seedAgentVersion = "1.4.2"
 )
 
+// secretEnroller is the subset of a secret store the seed needs: enrolling a
+// downstream credential. Both the in-memory and durable stores satisfy it, so
+// the seed works against either.
+type secretEnroller interface {
+	Enroll(tenant principal.TenantID, toolName, secret string) error
+}
+
 // seedTryWallet registers the customer-zero scenario: one wallet tool, its
 // capability grants, one agent key, and a subject directory.
 //
@@ -177,7 +213,7 @@ func seedTryWallet(
 	out io.Writer,
 	registry *tools.Registry,
 	dir *identity.Directory,
-	store *credentials.StaticStore,
+	store secretEnroller,
 	upstreams map[string]credentials.Upstream,
 ) error {
 	wallet := tool.Tool{

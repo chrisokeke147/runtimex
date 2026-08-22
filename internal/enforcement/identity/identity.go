@@ -35,7 +35,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/runtimex/runtimex/internal/core/principal"
 )
@@ -72,21 +71,26 @@ type Subject struct {
 	Role string
 }
 
-// Directory holds credentials and subject attributes.
+// Directory holds credentials and subject attributes and runs identity
+// resolution.
 //
-// In a single-node data plane this is loaded from a signed bundle at startup.
-// The control plane owns the durable copy.
+// Storage is delegated to a Backend; the Directory holds the security logic —
+// digest hashing, constant-time comparison, and the verified/unverified
+// distinction. The default backend is in-memory; a durable backend (see
+// internal/persistence) is selected at wiring time without changing anything
+// here.
 type Directory struct {
-	mu       sync.RWMutex
-	keys     map[string]Key
-	subjects map[string]Subject // tenant\x00subjectID
+	backend Backend
 }
 
+// NewDirectory builds a directory over an in-memory backend.
 func NewDirectory() *Directory {
-	return &Directory{
-		keys:     make(map[string]Key),
-		subjects: make(map[string]Subject),
-	}
+	return &Directory{backend: NewMemoryBackend()}
+}
+
+// NewDirectoryWithBackend builds a directory over a specific backend.
+func NewDirectoryWithBackend(b Backend) *Directory {
+	return &Directory{backend: b}
 }
 
 // HashKey derives the stored form of a key.
@@ -107,10 +111,7 @@ func (d *Directory) AddKey(raw string, k Key) error {
 		return errors.New("identity: unknown key class")
 	}
 	k.Digest = HashKey(raw)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.keys[k.Digest] = k
-	return nil
+	return d.backend.PutKey(k)
 }
 
 // AddSubject records the attributes RuntimeX will vouch for.
@@ -118,10 +119,7 @@ func (d *Directory) AddSubject(tenant principal.TenantID, s Subject) error {
 	if tenant == "" || s.ID == "" || s.Type == "" {
 		return errors.New("identity: subject requires tenant, id and type")
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.subjects[string(tenant)+"\x00"+string(s.ID)] = s
-	return nil
+	return d.backend.PutSubject(tenant, s)
 }
 
 // Authenticate resolves a raw API key to its registered credential.
@@ -136,10 +134,11 @@ func (d *Directory) Authenticate(raw string) (Key, error) {
 	}
 	digest := HashKey(raw)
 
-	d.mu.RLock()
-	k, ok := d.keys[digest]
-	d.mu.RUnlock()
-	if !ok {
+	k, ok, err := d.backend.GetKey(digest)
+	if err != nil || !ok {
+		// A storage error fails closed: an unreadable key store must not
+		// authenticate anyone. The caller cannot distinguish this from an
+		// unknown key, which is the correct amount of information to leak.
 		return Key{}, ErrUnauthenticated
 	}
 	if subtle.ConstantTimeCompare([]byte(k.Digest), []byte(digest)) != 1 {
@@ -172,14 +171,12 @@ func (d *Directory) Resolve(k Key, subjectID string, session string) principal.P
 		return p
 	}
 
-	d.mu.RLock()
-	s, ok := d.subjects[string(k.Tenant)+"\x00"+subjectID]
-	d.mu.RUnlock()
-
-	if !ok {
-		// The caller named a subject RuntimeX cannot vouch for. The claim is
-		// recorded for audit and explicitly marked untrusted, so no role-based
-		// rule can be satisfied by it.
+	s, ok, err := d.backend.GetSubject(k.Tenant, principal.SubjectID(subjectID))
+	if err != nil || !ok {
+		// The caller named a subject RuntimeX cannot vouch for — either it is
+		// unknown or the store could not be read. Both fail closed to
+		// unverified: RuntimeX will not vouch for attributes it did not
+		// establish, so no role-based rule can be satisfied by this principal.
 		p.Subject = &principal.Subject{ID: principal.SubjectID(subjectID), Type: "unknown"}
 		p.AssertionSource = principal.AssertionSourceUnverified
 		return p
