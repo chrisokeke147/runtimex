@@ -76,6 +76,13 @@ type ReplayCache interface {
 // IDGenerator produces decision identifiers.
 type IDGenerator func() string
 
+// Inspector classifies parameters, populating the data classifications that
+// policy and risk depend on. The PDP runs it before evaluation, so a caller can
+// never assert its own classifications.
+type Inspector interface {
+	Classifications(p actioncontract.Parameters) []string
+}
+
 // PDP evaluates action contracts.
 type PDP struct {
 	registry  *tools.Registry
@@ -83,6 +90,7 @@ type PDP struct {
 	evidence  *evidence.Writer
 	approvals ApprovalStore
 	replay    ReplayCache
+	inspector Inspector
 	newID     IDGenerator
 	now       func() time.Time
 }
@@ -94,6 +102,7 @@ type Options struct {
 	Evidence  *evidence.Writer
 	Approvals ApprovalStore
 	Replay    ReplayCache
+	Inspector Inspector
 	NewID     IDGenerator
 	Now       func() time.Time
 }
@@ -117,6 +126,7 @@ func New(o Options) (*PDP, error) {
 		evidence:  o.Evidence,
 		approvals: o.Approvals,
 		replay:    o.Replay,
+		inspector: o.Inspector,
 		newID:     o.NewID,
 		now:       o.Now,
 	}
@@ -174,6 +184,14 @@ func (p *PDP) Decide(ctx context.Context, ac actioncontract.ActionContract) (Out
 			return deny(re.Code, re.Detail, unknownOperation())
 		}
 		return deny(decision.ReasonToolUnknown, err.Error(), unknownOperation())
+	}
+
+	// Classify parameters before scoring or evaluating. The result is derived
+	// here from the actual payload, never taken from the caller, so a
+	// compromised agent cannot hide a secret by omitting a classification or
+	// forge one to trigger a different rule.
+	if p.inspector != nil {
+		ac.DataClassification = p.inspector.Classifications(ac.Parameters)
 	}
 
 	riskScore, riskReasons := risk.Score(risk.Input{

@@ -18,6 +18,7 @@ import (
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
 	"github.com/runtimex/runtimex/internal/enforcement/gateway"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/runtimex/runtimex/internal/enforcement/inspect"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 	"github.com/runtimex/runtimex/internal/enforcement/policy"
 	"github.com/runtimex/runtimex/internal/enforcement/tools"
@@ -75,6 +76,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		Engine:    engine,
 		Evidence:  writer,
 		Approvals: approvals,
+		Inspector: inspect.New(),
 	})
 	if err != nil {
 		return err

@@ -56,5 +56,5 @@ rules:
     when:
       all:
         - { field: tool.reversibility, op: eq, value: 3 }
-        - { field: classification, op: intersects, value: ["secret.credential", "secret.private_key", "secret.token"] }
+        - { field: classification, op: intersects, value: ["secret.credential", "secret.private_key", "secret.token", "secret.cloud_key", "secret.api_key"] }
     reason: Detected credential material in the parameters of an irreversible action

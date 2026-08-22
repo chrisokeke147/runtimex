@@ -670,3 +670,37 @@ func TestKeyClassesAreDistinct(t *testing.T) {
 		t.Errorf("key classes = %q / %q", data.Class, ctrl.Class)
 	}
 }
+
+// Detected credential material in a withdrawal is denied by the core pack's
+// no-secrets-in-irreversible-actions rule, end to end through the real
+// inspector and PDP. Before the inspector existed this rule could never fire.
+func TestSecretInIrreversibleActionDeniedEndToEnd(t *testing.T) {
+	e := newEnv(t)
+	out := e.decide(t, e.contract(t, agentKey, driverID, "withdraw",
+		`{"amount_minor":1000,"note":"key is sk_live_4eC39HqLyjWDarjtT1zdp7dc"}`))
+
+	if out.Decision.Verdict != decision.VerdictDeny {
+		t.Fatalf("verdict = %s, want DENY (matched %v)", out.Decision.Verdict, out.Decision.ReasonCodes())
+	}
+	if !hasReason(out.Decision, decision.ReasonPolicyMatch) {
+		t.Errorf("no policy match recorded: %v", out.Decision.ReasonCodes())
+	}
+	// The risk engine must also have raised the secret signal.
+	if !hasReason(out.Decision, decision.ReasonSecretDetected) {
+		t.Errorf("secret risk signal not raised: %v", out.Decision.ReasonCodes())
+	}
+}
+
+// The classification that drove the decision must never carry the secret value
+// into evidence.
+func TestClassificationDoesNotLeakSecretToEvidence(t *testing.T) {
+	e := newEnv(t)
+	const secret = "sk_live_4eC39HqLyjWDarjtT1zdp7dc"
+	e.decide(t, e.contract(t, agentKey, driverID, "topup",
+		`{"amount_minor":1000,"note":"`+secret+`"}`))
+
+	raw := readFile(t, e.evidencePath)
+	if strings.Contains(raw, secret) {
+		t.Error("the detected secret value leaked into the evidence log")
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/runtimex/runtimex/internal/core/tool"
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/runtimex/runtimex/internal/enforcement/inspect"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 	"github.com/runtimex/runtimex/internal/enforcement/policy"
 	"github.com/runtimex/runtimex/internal/enforcement/tools"
@@ -162,6 +163,7 @@ func newEnv(t *testing.T) *env {
 		Engine:    engine,
 		Evidence:  writer,
 		Approvals: approvals,
+		Inspector: inspect.New(),
 	})
 	if err != nil {
 		t.Fatalf("pdp.New: %v", err)
