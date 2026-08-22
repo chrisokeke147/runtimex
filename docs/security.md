@@ -199,7 +199,7 @@ managers are later implementations that change nothing above that interface.
 | Durable storage | **Implemented** for single-node via SQLite (`internal/persistence`, `serve -db`): registry, identity directory, secret enrollments, and approvals survive a restart, with storage-layer tenant isolation tested against the real database. Postgres (multi-tenant SaaS, row-level security) is a future backend behind the same interfaces. Still in-memory by default. |
 | Secret and PII detection | Not implemented. `classification` is a policy input with no populator, so the secrets rules cannot fire yet |
 | Destination allowlisting / SSRF guard | Not implemented. The risk signal exists but no egress layer evaluates it |
-| Approval delivery channels | Verdict, terms and recording work; no adapter carries the prompt to a human |
+| Approval delivery channels | **Implemented** channel-agnostically (`internal/enforcement/approvals`) with a WhatsApp OTP adapter (`internal/adapters/whatsapp`, Twilio transport). The full loop — REQUIRE_APPROVAL -> OTP -> reply -> recorded approval -> re-evaluation ALLOW — is tested end to end. Pending requests are in-memory (a restart drops them, which safely denies) |
 | Distributed replay cache | Single-process only |
 | Semantic prompt-injection detection | Deliberately out of scope for P0 |
 | Memory, RAG, and context poisoning defences | Out of scope for P0; residual risk HIGH |

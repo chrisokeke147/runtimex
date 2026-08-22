@@ -179,7 +179,11 @@ credential from the agent. If you leave it in place, the agent can bypass
 
 ## Not yet built
 
-Python and TypeScript SDKs · MCP proxy mode · LLM proxy mode · approval delivery
-adapters (the `REQUIRE_APPROVAL` verdict and its terms are produced and
-recorded; delivering the prompt to a human is the caller's job today) ·
-OpenAPI spec · dashboard.
+Python and TypeScript SDKs · MCP proxy mode · LLM proxy mode · OpenAPI spec ·
+dashboard.
+
+The `REQUIRE_APPROVAL` loop is delivered: `internal/enforcement/approvals`
+dispatches to a channel and records the approval that flips a re-evaluation to
+ALLOW, and `internal/adapters/whatsapp` is a WhatsApp OTP channel with a Twilio
+transport. Wiring an inbound webhook that calls `Manager.Respond` on a subject's
+reply is the remaining deployment glue.

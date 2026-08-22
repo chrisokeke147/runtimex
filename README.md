@@ -84,6 +84,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Credential brokering (`/v1/execute`, enforcing broker) | ✅ per enrolled tool — see below |
 | Deterministic secret/PII detection populating `classification` | ✅ |
 | Durable storage (SQLite single-node; Postgres later, same interface) | ✅ `serve -db` |
+| External evidence anchoring (Merkle roots) | ✅ `runtimex anchor` / `verify -anchors` |
+| Approval delivery: channel-agnostic + WhatsApp OTP adapter | ✅ full loop tested |
 | MCP adapter, SDKs, dashboard, semantic detection | ⬜ |
 
 ### Enforcement is per tool

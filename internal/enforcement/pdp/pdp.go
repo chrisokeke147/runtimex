@@ -366,11 +366,13 @@ func NewMemoryApprovals() *MemoryApprovals {
 //
 // Keying on the parameter hash is what stops an approval being reused for
 // different parameters: approve a 240,000 transfer and only that payload is
-// covered.
-func (a *MemoryApprovals) Approve(tenant principal.TenantID, parametersHash string) {
+// covered. It returns an error to match the durable store and the approvals
+// Recorder interface; the in-memory implementation never fails.
+func (a *MemoryApprovals) Approve(tenant principal.TenantID, parametersHash string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.approved[string(tenant)+"\x00"+parametersHash] = struct{}{}
+	return nil
 }
 
 // Granted implements ApprovalStore.
