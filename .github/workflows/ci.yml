@@ -57,6 +57,24 @@ jobs:
           python -m pip install --upgrade pip pytest
           PYTHONPATH="$PWD/src:$PWD/tests" python -m pytest -q
 
+  typescript-sdk:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install (only devDependency is typescript)
+        working-directory: sdk/typescript
+        run: npm install --no-audit --no-fund
+      - name: Test (node --test on the TS sources)
+        working-directory: sdk/typescript
+        run: node --test src/*.test.ts
+      - name: Build (tsc -> dist)
+        working-directory: sdk/typescript
+        run: npm run build
+
   boundaries:
     name: Architectural boundary gates
     runs-on: ubuntu-latest

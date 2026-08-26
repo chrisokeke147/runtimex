@@ -1,0 +1,31 @@
+{
+  "name": "@runtimex/sdk",
+  "version": "0.1.0",
+  "description": "The authorization and accountability layer for consequential AI actions.",
+  "license": "UNLICENSED",
+  "private": false,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test src/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit false --emitDeclarationOnly"
+  },
+  "keywords": ["ai", "agents", "security", "authorization", "mcp", "runtime"],
+  "homepage": "https://github.com/runtimex/runtimex",
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.7.0"
+  }
+}

@@ -88,7 +88,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
 | Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
-| MCP adapter, TypeScript SDK, dashboard, semantic detection | ⬜ |
+| TypeScript SDK (zero-dependency, same surface) | ✅ [`sdk/typescript`](sdk/typescript) |
+| MCP adapter, dashboard, semantic detection | ⬜ |
 
 ### Enforcement is per tool
 

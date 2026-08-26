@@ -1,7 +1,8 @@
 # Developer Guide
 
-Status: **P0.** The HTTP decision API works. A zero-dependency **Python SDK**
-ships in [`sdk/python`](../sdk/python); the TypeScript SDK is not built yet.
+Status: **P0.** The HTTP decision API works. Zero-dependency **Python** and
+**TypeScript** SDKs ship in [`sdk/python`](../sdk/python) and
+[`sdk/typescript`](../sdk/typescript).
 
 ## Run it
 
@@ -72,6 +73,10 @@ The SDK keeps a refusal and an outage distinct: a `DENY`/`REQUIRE_APPROVAL`
 returns a `Decision`, while an unreachable RuntimeX raises `TransportError` and
 a 5xx raises `Unavailable` — for a consequential action, fail closed on both.
 See [`sdk/python/README.md`](../sdk/python/README.md).
+
+The TypeScript SDK is the same surface (`rx.decide({ ... })`,
+`d.permitsExecution`, `TransportError`/`Unavailable`); see
+[`sdk/typescript/README.md`](../sdk/typescript/README.md).
 
 ## The one rule for integrating
 
