@@ -25,7 +25,7 @@ import (
 //	RUNTIMEX_WHATSAPP_PUBLIC_URL    the exact inbound URL Twilio calls (for
 //	                                signature validation); optional
 //	RUNTIMEX_WHATSAPP_NUMBERS       "tenant:approver=+E164,..." dev number map
-func buildWhatsAppApprovals(recorder approvals.Recorder, out io.Writer) (*approvals.Manager, map[string]gateway.InboundChannel, func(*http.Request) bool) {
+func buildWhatsAppApprovals(recorder approvals.Recorder, pending approvals.PendingStore, out io.Writer) (*approvals.Manager, map[string]gateway.InboundChannel, func(*http.Request) bool) {
 	sid := os.Getenv("RUNTIMEX_WHATSAPP_ACCOUNT_SID")
 	token := os.Getenv("RUNTIMEX_WHATSAPP_AUTH_TOKEN")
 	from := os.Getenv("RUNTIMEX_WHATSAPP_FROM")
@@ -37,7 +37,16 @@ func buildWhatsAppApprovals(recorder approvals.Recorder, out io.Writer) (*approv
 	numbers := parseNumberMap(os.Getenv("RUNTIMEX_WHATSAPP_NUMBERS"))
 	channel := whatsapp.New(transport, numbers)
 
-	mgr, err := approvals.New(approvals.Options{Recorder: recorder})
+	// A durable pending store (present with -db) survives a restart, so an
+	// approver's reply after one still resolves the request it belongs to.
+	// Without it the Manager falls back to in-memory, which safely denies an
+	// in-flight approval across a restart but loses it.
+	opts := approvals.Options{Recorder: recorder}
+	if pending != nil {
+		opts.Pending = pending
+		fmt.Fprintln(out, "durable pending-approval store")
+	}
+	mgr, err := approvals.New(opts)
 	if err != nil {
 		fmt.Fprintf(out, "whatsapp approvals disabled: %v\n", err)
 		return nil, nil, nil

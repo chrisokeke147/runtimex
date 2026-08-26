@@ -224,8 +224,10 @@ func (m *Manager) Pending(id string) bool {
 // MemoryPendingStore holds pending requests in memory.
 //
 // A restart drops pending requests, which is the safe direction: a forgotten
-// request simply never records an approval, so the action stays blocked. Durable
-// pending state is a later increment, not a security gap.
+// request simply never records an approval, so the action stays blocked. For
+// deployments that want an in-flight approval to survive a restart, a durable
+// PendingStore (persistence.PendingApprovalStore, wired by `serve -db`) slots in
+// behind the same interface.
 type MemoryPendingStore struct {
 	mu sync.RWMutex
 	m  map[string]Request

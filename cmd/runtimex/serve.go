@@ -17,6 +17,7 @@ import (
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
+	approvalsvc "github.com/runtimex/runtimex/internal/enforcement/approvals"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
 	"github.com/runtimex/runtimex/internal/enforcement/gateway"
@@ -70,6 +71,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		approvals approvalStore
 		store     credentials.Store
 		enroller  secretEnroller
+		pending   approvalsvc.PendingStore // nil -> Manager uses an in-memory store
 	)
 	upstreams := map[string]credentials.Upstream{}
 
@@ -82,6 +84,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		registry = tools.NewRegistryWithBackend(db.ToolBackend())
 		dir = identity.NewDirectoryWithBackend(db.IdentityBackend())
 		approvals = db.ApprovalStore()
+		pending = db.PendingApprovalStore()
 		ss := db.SecretStore()
 		store, enroller = ss, ss
 		fmt.Fprintf(out, "durable state at %s\n", *dbPath)
@@ -148,7 +151,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	// environment. Absent that, REQUIRE_APPROVAL decisions are still produced
 	// and recorded; nothing is dispatched, and the inbound webhook reports it is
 	// not configured rather than pretending to work.
-	if mgr, inbound, validator := buildWhatsAppApprovals(approvals, out); mgr != nil {
+	if mgr, inbound, validator := buildWhatsAppApprovals(approvals, pending, out); mgr != nil {
 		gwOpts.Approvals = mgr
 		gwOpts.Inbound = inbound
 		gwOpts.InboundValidator = validator

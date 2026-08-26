@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS approvals (
     parameters_hash TEXT NOT NULL,
     PRIMARY KEY (tenant, parameters_hash)
 );
+
+CREATE TABLE IF NOT EXISTS pending_approvals (
+    id              TEXT PRIMARY KEY,
+    tenant          TEXT NOT NULL,
+    parameters_hash TEXT NOT NULL,
+    channel         TEXT NOT NULL,
+    approvers       TEXT NOT NULL,  -- JSON array
+    summary         TEXT NOT NULL,
+    expires_at_ns   INTEGER NOT NULL  -- Unix nanoseconds, UTC; integer so range
+                                      -- pruning orders correctly
+);
 `
 
 // DB is a persistence handle backing all four durable stores.
