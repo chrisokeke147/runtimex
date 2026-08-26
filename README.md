@@ -87,7 +87,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | External evidence anchoring (Merkle roots) | ✅ `runtimex anchor` / `verify -anchors` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
 | Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
-| MCP adapter, SDKs, dashboard, semantic detection | ⬜ |
+| Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
+| MCP adapter, TypeScript SDK, dashboard, semantic detection | ⬜ |
 
 ### Enforcement is per tool
 

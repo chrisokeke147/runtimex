@@ -1,0 +1,34 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "runtimex"
+version = "0.1.0"
+description = "The authorization and accountability layer for consequential AI actions."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Proprietary" }
+authors = [{ name = "RuntimeX" }]
+keywords = ["ai", "agents", "security", "authorization", "mcp", "runtime"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Security",
+]
+# No runtime dependencies. A security SDK should add nothing to the audit
+# surface of the app it protects; it speaks HTTP over the standard library.
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.urls]
+Homepage = "https://github.com/runtimex/runtimex"
+Documentation = "https://github.com/runtimex/runtimex/tree/main/docs"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/runtimex"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

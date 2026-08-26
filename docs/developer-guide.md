@@ -1,6 +1,7 @@
 # Developer Guide
 
-Status: **P0.** The HTTP decision API works. Language SDKs are not built yet.
+Status: **P0.** The HTTP decision API works. A zero-dependency **Python SDK**
+ships in [`sdk/python`](../sdk/python); the TypeScript SDK is not built yet.
 
 ## Run it
 
@@ -50,6 +51,27 @@ curl -s -X POST http://127.0.0.1:8080/v1/decide \
   "evaluated_micros": 180
 }
 ```
+
+## With the Python SDK
+
+The raw HTTP above is what the SDK wraps. The same decision, typed:
+
+```python
+from runtimex import RuntimeX
+
+rx = RuntimeX("http://127.0.0.1:8080", api_key="rtx_test_agent_0000000000000000")
+
+d = rx.decide(tool="wallet", operation="withdraw", subject_id="usr_083",
+              parameters={"amount_minor": 24000000, "account_number": "0123456789"})
+
+if not d.permits_execution:            # DENY and REQUIRE_APPROVAL both stop here
+    raise PermissionError(f"{d.verdict}: {', '.join(d.reason_codes)}")
+```
+
+The SDK keeps a refusal and an outage distinct: a `DENY`/`REQUIRE_APPROVAL`
+returns a `Decision`, while an unreachable RuntimeX raises `TransportError` and
+a 5xx raises `Unavailable` — for a consequential action, fail closed on both.
+See [`sdk/python/README.md`](../sdk/python/README.md).
 
 ## The one rule for integrating
 
@@ -179,7 +201,7 @@ credential from the agent. If you leave it in place, the agent can bypass
 
 ## Not yet built
 
-Python and TypeScript SDKs · MCP proxy mode · LLM proxy mode · OpenAPI spec ·
+TypeScript SDK · MCP proxy mode · LLM proxy mode · OpenAPI spec ·
 dashboard.
 
 The `REQUIRE_APPROVAL` loop is fully operable. `internal/enforcement/approvals`
