@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+	"github.com/runtimex/runtimex/internal/adapters/redisreplay"
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
@@ -33,6 +35,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	packsDir := fs.String("packs", "policies", "directory to load policy packs from")
 	evidencePath := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
 	dbPath := fs.String("db", "", "SQLite file for durable state; in-memory (lost on restart) when empty")
+	redisAddr := fs.String("redis", "", "Redis address for a shared replay cache; in-process (single-instance) when empty")
 	seed := fs.String("seed", "", "seed a development scenario (\"try-wallet\"); no seeding when empty")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -64,7 +67,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	var (
 		registry  *tools.Registry
 		dir       *identity.Directory
-		approvals pdp.ApprovalStore
+		approvals approvalStore
 		store     credentials.Store
 		enroller  secretEnroller
 	)
@@ -100,13 +103,33 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		}
 	}
 
-	decider, err := pdp.New(pdp.Options{
+	// Replay cache: shared via Redis when -redis is given, in-process otherwise.
+	// A shared cache is what makes replay protection hold across multiple
+	// gateway instances behind a load balancer.
+	var replayCache pdp.ReplayCache
+	if *redisAddr != "" {
+		client := redis.NewClient(&redis.Options{Addr: *redisAddr})
+		if err := client.Ping(context.Background()).Err(); err != nil {
+			return fmt.Errorf("serve: cannot reach Redis at %s: %w", *redisAddr, err)
+		}
+		defer client.Close()
+		replayCache = redisreplay.New(client, redisreplay.OnError(func(e error) {
+			logger.Error("replay cache error (degraded to fail-open)", "error", e)
+		}))
+		fmt.Fprintf(out, "shared replay cache at %s\n", *redisAddr)
+	}
+
+	pdpOpts := pdp.Options{
 		Registry:  registry,
 		Engine:    engine,
 		Evidence:  writer,
 		Approvals: approvals,
 		Inspector: inspect.New(),
-	})
+	}
+	if replayCache != nil {
+		pdpOpts.Replay = replayCache
+	}
+	decider, err := pdp.New(pdpOpts)
 	if err != nil {
 		return err
 	}
@@ -120,6 +143,17 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		gwOpts.Store = store
 		gwOpts.Upstreams = upstreams
 	}
+
+	// The WhatsApp approval loop is enabled only when Twilio is configured via
+	// environment. Absent that, REQUIRE_APPROVAL decisions are still produced
+	// and recorded; nothing is dispatched, and the inbound webhook reports it is
+	// not configured rather than pretending to work.
+	if mgr, inbound, validator := buildWhatsAppApprovals(approvals, out); mgr != nil {
+		gwOpts.Approvals = mgr
+		gwOpts.Inbound = inbound
+		gwOpts.InboundValidator = validator
+	}
+
 	srv, err := gateway.New(gwOpts)
 	if err != nil {
 		return err
@@ -201,6 +235,15 @@ const (
 // the seed works against either.
 type secretEnroller interface {
 	Enroll(tenant principal.TenantID, toolName, secret string) error
+}
+
+// approvalStore is both the PDP's read side (Granted) and the approvals
+// Recorder's write side (Approve). Both the in-memory and durable approval
+// stores satisfy it, so the same value serves the decision path and the
+// approval loop.
+type approvalStore interface {
+	pdp.ApprovalStore
+	Approve(tenant principal.TenantID, parametersHash string) error
 }
 
 // seedTryWallet registers the customer-zero scenario: one wallet tool, its

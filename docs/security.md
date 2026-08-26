@@ -67,9 +67,12 @@ The nonce is enforced against a replay cache in the PDP, and the gateway
 generates both nonce and expiry server-side so a caller cannot opt out of
 replay protection by supplying a fresh nonce each time.
 
-**Threat addressed:** replay attacks. A single-process cache bounds this to one
-instance; a multi-instance deployment needs a shared cache, which is why it is
-an interface.
+**Threat addressed:** replay attacks. The default cache is single-process; a
+Redis-backed shared cache (`internal/adapters/redisreplay`, `serve -redis`)
+makes single-use hold across every instance behind a load balancer, using an
+atomic `SET NX EX` so no read-then-write race admits two. On a Redis error it
+degrades to fail-open with an alert by default (a replay is lower-severity than
+a full outage; the short TTL still bounds exposure); `FailClosed` flips that.
 
 ### Tool manifests are pinned
 
@@ -200,7 +203,7 @@ managers are later implementations that change nothing above that interface.
 | Secret and PII detection | Not implemented. `classification` is a policy input with no populator, so the secrets rules cannot fire yet |
 | Destination allowlisting / SSRF guard | Not implemented. The risk signal exists but no egress layer evaluates it |
 | Approval delivery channels | **Implemented** channel-agnostically (`internal/enforcement/approvals`) with a WhatsApp OTP adapter (`internal/adapters/whatsapp`, Twilio transport). The full loop — REQUIRE_APPROVAL -> OTP -> reply -> recorded approval -> re-evaluation ALLOW — is tested end to end. Pending requests are in-memory (a restart drops them, which safely denies) |
-| Distributed replay cache | Single-process only |
+| Distributed replay cache | **Implemented** (`serve -redis`, tested against miniredis incl. the concurrency race and cross-instance sharing) |
 | Semantic prompt-injection detection | Deliberately out of scope for P0 |
 | Memory, RAG, and context poisoning defences | Out of scope for P0; residual risk HIGH |
 | Agent-to-agent authorization | Out of scope for P0; residual risk HIGH |

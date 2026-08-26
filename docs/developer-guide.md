@@ -182,8 +182,15 @@ credential from the agent. If you leave it in place, the agent can bypass
 Python and TypeScript SDKs · MCP proxy mode · LLM proxy mode · OpenAPI spec ·
 dashboard.
 
-The `REQUIRE_APPROVAL` loop is delivered: `internal/enforcement/approvals`
+The `REQUIRE_APPROVAL` loop is fully operable. `internal/enforcement/approvals`
 dispatches to a channel and records the approval that flips a re-evaluation to
-ALLOW, and `internal/adapters/whatsapp` is a WhatsApp OTP channel with a Twilio
-transport. Wiring an inbound webhook that calls `Manager.Respond` on a subject's
-reply is the remaining deployment glue.
+ALLOW; `internal/adapters/whatsapp` is a WhatsApp OTP channel (Twilio transport,
+webhook-signature validation); and the gateway exposes
+`POST /v1/channels/{channel}/inbound` so a subject's reply resolves the approval
+it belongs to. Enable it by setting `RUNTIMEX_WHATSAPP_ACCOUNT_SID`,
+`RUNTIMEX_WHATSAPP_AUTH_TOKEN`, `RUNTIMEX_WHATSAPP_FROM` (and optionally
+`RUNTIMEX_WHATSAPP_PUBLIC_URL` to validate signatures); without them RuntimeX
+stays decision-only and the inbound endpoint returns 501.
+
+For multi-node deployments, `serve -redis <addr>` shares the replay cache so
+nonce single-use holds across instances.

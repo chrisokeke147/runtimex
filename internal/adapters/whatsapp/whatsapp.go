@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -52,6 +53,10 @@ const ChannelName = "whatsapp"
 // comes from single use and a short expiry, not from length, and the request id
 // is already unguessable.
 const codeDigits = 6
+
+// codePattern extracts the one-time code from an inbound reply, which may wrap
+// it in words ("Approve 123456"). Anchoring on exactly codeDigits digits keeps
+// a longer number (an amount a user might echo) from being mistaken for a code.
 
 // Transport sends a WhatsApp message. The real provider client implements this;
 // tests supply a recording double. Keeping it this small means the adapter has
@@ -74,13 +79,15 @@ type Channel struct {
 	numbers   NumberResolver
 	now       func() time.Time
 
-	mu    sync.Mutex
-	codes map[string]codeEntry // request id -> hashed code
+	mu           sync.Mutex
+	codes        map[string]codeEntry // request id -> hashed code
+	requestByNum map[string]string    // recipient number -> latest pending request id
 }
 
 type codeEntry struct {
 	hash      string
 	expiresAt time.Time
+	number    string
 }
 
 // Option customises a Channel.
@@ -94,10 +101,11 @@ func WithClock(now func() time.Time) Option { return func(c *Channel) { c.now = 
 // separate clock.
 func New(t Transport, numbers NumberResolver, opts ...Option) *Channel {
 	c := &Channel{
-		transport: t,
-		numbers:   numbers,
-		now:       time.Now,
-		codes:     map[string]codeEntry{},
+		transport:    t,
+		numbers:      numbers,
+		now:          time.Now,
+		codes:        map[string]codeEntry{},
+		requestByNum: map[string]string{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -121,7 +129,11 @@ func (c *Channel) Deliver(ctx context.Context, r approvals.Request) error {
 	}
 	sum := sha256.Sum256([]byte(code))
 	c.mu.Lock()
-	c.codes[r.ID] = codeEntry{hash: hex.EncodeToString(sum[:]), expiresAt: r.ExpiresAt}
+	c.codes[r.ID] = codeEntry{hash: hex.EncodeToString(sum[:]), expiresAt: r.ExpiresAt, number: number}
+	// Index by number so an inbound reply, which carries only the sender's
+	// number and the code, can be mapped back to its request. A newer request
+	// to the same number supersedes an older one.
+	c.requestByNum[number] = r.ID
 	c.mu.Unlock()
 
 	body := fmt.Sprintf("RuntimeX approval required: %s\nReply with code %s to approve. It expires shortly. If you did not request this, ignore this message.",
@@ -129,6 +141,9 @@ func (c *Channel) Deliver(ctx context.Context, r approvals.Request) error {
 	if err := c.transport.Send(ctx, number, body); err != nil {
 		c.mu.Lock()
 		delete(c.codes, r.ID) // nothing was delivered; do not leave a live code
+		if c.requestByNum[number] == r.ID {
+			delete(c.requestByNum, number)
+		}
 		c.mu.Unlock()
 		return err
 	}
@@ -182,8 +197,37 @@ func (c *Channel) Verify(requestID, code, responder string) approvals.Decision {
 
 func (c *Channel) consume(requestID string) {
 	c.mu.Lock()
+	if e, ok := c.codes[requestID]; ok {
+		if c.requestByNum[e.number] == requestID {
+			delete(c.requestByNum, e.number)
+		}
+	}
 	delete(c.codes, requestID)
 	c.mu.Unlock()
+}
+
+// extractCode pulls the OTP out of a free-form reply body.
+func extractCode(body string) string {
+	return codePattern.FindString(body)
+}
+
+// VerifyInbound maps an inbound WhatsApp reply -- the sender's number and the
+// code they texted -- to a pending request and verifies it.
+//
+// It returns the request id so the caller can resolve the approval through the
+// Manager, plus the verification decision. matched is false when the number has
+// no pending request at all, so a stray inbound message is a no-op rather than
+// an error. Normalisation strips a leading "whatsapp:" the provider may add.
+func (c *Channel) VerifyInbound(fromNumber, code string) (requestID string, d approvals.Decision, matched bool) {
+	fromNumber = strings.TrimPrefix(fromNumber, "whatsapp:")
+
+	c.mu.Lock()
+	id, ok := c.requestByNum[fromNumber]
+	c.mu.Unlock()
+	if !ok {
+		return "", approvals.Decision{}, false
+	}
+	return id, c.Verify(id, extractCode(code), fromNumber), true
 }
 
 func generateCode() (string, error) {
@@ -197,5 +241,9 @@ func generateCode() (string, error) {
 	}
 	return fmt.Sprintf("%0*d", codeDigits, n), nil
 }
+
+// codePattern matches exactly codeDigits digits on a word boundary, so a longer
+// number a user might echo (an amount) is not mistaken for a code.
+var codePattern = regexp.MustCompile(`\b\d{` + fmt.Sprintf("%d", codeDigits) + `}\b`)
 
 var _ approvals.Channel = (*Channel)(nil)

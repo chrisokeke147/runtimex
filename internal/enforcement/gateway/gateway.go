@@ -35,6 +35,7 @@ import (
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/runtimex/runtimex/internal/enforcement/approvals"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
@@ -52,6 +53,21 @@ const DefaultContractTTL = 5 * time.Minute
 // a session. It only has to survive one downstream call.
 const CapabilityTTL = 30 * time.Second
 
+// ApprovalResolver resolves a completed approval into a recorded one. The
+// approvals.Manager satisfies it; the interface keeps the gateway from
+// depending on that package's concrete type.
+type ApprovalResolver interface {
+	Respond(requestID string, d approvals.Decision) error
+}
+
+// InboundChannel maps an inbound message (a sender identifier and the text they
+// sent) to a pending approval request and verifies it. A concrete channel such
+// as the WhatsApp adapter satisfies this structurally, so the gateway — which
+// lives in the enforcement core — never imports an adapter.
+type InboundChannel interface {
+	VerifyInbound(from, body string) (requestID string, d approvals.Decision, matched bool)
+}
+
 // Server serves the data-plane API.
 type Server struct {
 	dir       *identity.Directory
@@ -59,6 +75,9 @@ type Server struct {
 	broker    credentials.Broker
 	store     credentials.Store
 	upstreams map[string]credentials.Upstream // by tool name
+	approvals ApprovalResolver
+	inbound   map[string]InboundChannel // channel name -> inbound handler
+	validate  func(*http.Request) bool
 	log       *slog.Logger
 	nowFn     func() time.Time
 	newID     func() string
@@ -71,14 +90,22 @@ type Server struct {
 // works exactly as before, and /v1/execute reports that enforced execution is
 // not configured. Supplying them is what turns RuntimeX from an advisory
 // decision service into an enforcement boundary for enrolled tools.
+//
+// Approvals and Inbound are optional too: with them, the gateway exposes a
+// per-channel inbound webhook so a human's reply resolves the approval it
+// belongs to. InboundValidator, if set, authenticates the webhook (e.g. a
+// provider signature) before it is processed.
 type Options struct {
-	Directory *identity.Directory
-	PDP       *pdp.PDP
-	Broker    credentials.Broker
-	Store     credentials.Store
-	Upstreams map[string]credentials.Upstream
-	Logger    *slog.Logger
-	Now       func() time.Time
+	Directory        *identity.Directory
+	PDP              *pdp.PDP
+	Broker           credentials.Broker
+	Store            credentials.Store
+	Upstreams        map[string]credentials.Upstream
+	Approvals        ApprovalResolver
+	Inbound          map[string]InboundChannel
+	InboundValidator func(*http.Request) bool
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 // New builds a Server.
@@ -95,6 +122,9 @@ func New(o Options) (*Server, error) {
 		broker:    o.Broker,
 		store:     o.Store,
 		upstreams: o.Upstreams,
+		approvals: o.Approvals,
+		inbound:   o.Inbound,
+		validate:  o.InboundValidator,
 		log:       o.Logger,
 		nowFn:     o.Now,
 		newID:     func() string { return "act_" + pdp.NewNonce() },
@@ -114,6 +144,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/decide", s.handleDecide)
 	mux.HandleFunc("POST /v1/execute", s.handleExecute)
+	mux.HandleFunc("POST /v1/channels/{channel}/inbound", s.handleInbound)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleHealth)
 	return mux

@@ -2,9 +2,13 @@ package whatsapp
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -82,3 +86,37 @@ func (t *TwilioTransport) Send(ctx context.Context, toNumber, body string) error
 }
 
 var _ Transport = (*TwilioTransport)(nil)
+
+// ValidateSignature verifies Twilio's X-Twilio-Signature on an inbound webhook.
+//
+// Twilio signs each request with an HMAC-SHA1 over the full public URL followed
+// by the POST parameters sorted by key, keyed with the account auth token. A
+// request whose signature does not reproduce is not from Twilio and is refused.
+// publicURL must be the exact URL Twilio was configured to call, including
+// scheme and host, because that string is part of what was signed.
+//
+// This is defence in depth: the OTP code is the real authorization, but
+// verifying the signature stops an attacker from using the webhook as an
+// oracle to probe or flood.
+func (t *TwilioTransport) ValidateSignature(publicURL string, form url.Values, signature string) bool {
+	if t.AuthToken == "" || signature == "" {
+		return false
+	}
+	keys := make([]string, 0, len(form))
+	for k := range form {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var sb strings.Builder
+	sb.WriteString(publicURL)
+	for _, k := range keys {
+		sb.WriteString(k)
+		sb.WriteString(form.Get(k))
+	}
+
+	mac := hmac.New(sha1.New, []byte(t.AuthToken))
+	mac.Write([]byte(sb.String()))
+	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(expected), []byte(signature))
+}
