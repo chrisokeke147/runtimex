@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -29,6 +31,14 @@ import (
 
 // Anchor is an external commitment to the state of one tenant's chain at a
 // point in time.
+//
+// KeyID and Signature are populated only when the anchor is signed. Signing
+// closes the last gap the plain anchor leaves open: an attacker who controls
+// both the evidence log and the anchor file can rewrite both consistently —
+// recompute the head and Merkle root, republish the anchor, and a structural
+// check passes. A signature made with a key the data plane never holds cannot
+// be forged that way, so a rewrite is detectable even when the attacker owns
+// every file on the host.
 type Anchor struct {
 	Tenant     string `json:"tenant"`
 	Sequence   uint64 `json:"sequence"`    // the highest sequence covered
@@ -36,6 +46,76 @@ type Anchor struct {
 	Head       string `json:"head"`        // the chain head hash at Sequence
 	MerkleRoot string `json:"merkle_root"` // root over record hashes 1..Sequence
 	AnchoredAt string `json:"anchored_at"` // RFC3339Nano, UTC
+
+	KeyID     string `json:"key_id,omitempty"`    // identifies the signing key
+	Signature string `json:"signature,omitempty"` // hex Ed25519 over SigningBytes
+}
+
+// SigningBytes is the canonical, deterministic byte form an anchor's signature
+// covers. It is length-prefixed rather than JSON so the encoding cannot vary
+// with map ordering or whitespace, and it deliberately excludes KeyID and
+// Signature — a signature never signs itself, and the key id only names the key
+// a verifier must already trust out of band.
+func (a Anchor) SigningBytes() []byte {
+	var b bytes.Buffer
+	b.WriteString("rtx-anchor-v1\n")
+	writeField(&b, a.Tenant)
+	writeUint(&b, a.Sequence)
+	writeUint(&b, uint64(a.Count))
+	writeField(&b, a.Head)
+	writeField(&b, a.MerkleRoot)
+	writeField(&b, a.AnchoredAt)
+	return b.Bytes()
+}
+
+// writeField appends a length-prefixed string. The length prefix is what stops
+// two different field splits ("ab"+"c" vs "a"+"bc") from encoding identically.
+func writeField(b *bytes.Buffer, s string) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], uint64(len(s)))
+	b.Write(n[:])
+	b.WriteString(s)
+}
+
+func writeUint(b *bytes.Buffer, v uint64) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], v)
+	b.Write(n[:])
+}
+
+// SignAnchors signs each anchor in place with an Ed25519 key, tagging it with
+// keyID. The private key is a control-plane secret; it must never live in the
+// data plane, or the separation the signature buys is lost.
+func SignAnchors(anchors []Anchor, priv ed25519.PrivateKey, keyID string) error {
+	if len(priv) != ed25519.PrivateKeySize {
+		return fmt.Errorf("evidence: invalid signing key size %d", len(priv))
+	}
+	if keyID == "" {
+		return fmt.Errorf("evidence: a key id is required when signing anchors")
+	}
+	for i := range anchors {
+		anchors[i].KeyID = keyID
+		sig := ed25519.Sign(priv, anchors[i].SigningBytes())
+		anchors[i].Signature = hex.EncodeToString(sig)
+	}
+	return nil
+}
+
+// VerifySignature checks one anchor's signature against a public key. An
+// unsigned anchor fails when a key is supplied: a verifier that asked for
+// signatures must not silently accept their absence.
+func (a Anchor) VerifySignature(pub ed25519.PublicKey) error {
+	if a.Signature == "" {
+		return fmt.Errorf("evidence: tenant %s sequence %d: anchor is unsigned but a verification key was supplied", a.Tenant, a.Sequence)
+	}
+	sig, err := hex.DecodeString(a.Signature)
+	if err != nil {
+		return fmt.Errorf("evidence: tenant %s sequence %d: signature is not hex: %w", a.Tenant, a.Sequence, err)
+	}
+	if !ed25519.Verify(pub, a.SigningBytes(), sig) {
+		return fmt.Errorf("evidence: tenant %s sequence %d: anchor signature verification failed", a.Tenant, a.Sequence)
+	}
+	return nil
 }
 
 // merkleRoot computes a domain-separated Merkle root over the ordered record
@@ -234,6 +314,23 @@ func VerifyAgainstAnchors(records []Record, anchors []Anchor) error {
 		if root != a.MerkleRoot {
 			return &AnchorMismatch{Tenant: a.Tenant, Sequence: a.Sequence,
 				Problem: fmt.Sprintf("Merkle root diverges from anchor: chain %s, anchored %s", shortHash(root), shortHash(a.MerkleRoot))}
+		}
+	}
+	return nil
+}
+
+// VerifyAnchorSignatures checks that every anchor is signed and valid under the
+// given public key. It is separate from VerifyAgainstAnchors because the two
+// answer different questions: VerifyAgainstAnchors asks "does the chain still
+// match what was committed?", this asks "was that commitment made by the key we
+// trust?". A full-log-plus-anchor rewrite passes the first and fails this.
+func VerifyAnchorSignatures(anchors []Anchor, pub ed25519.PublicKey) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return fmt.Errorf("evidence: invalid verification key size %d", len(pub))
+	}
+	for _, a := range anchors {
+		if err := a.VerifySignature(pub); err != nil {
+			return err
 		}
 	}
 	return nil

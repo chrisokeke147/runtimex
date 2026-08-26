@@ -23,6 +23,8 @@ func cmdAnchor(args []string, out io.Writer) error {
 	fs := newFlagSet("anchor", out)
 	evidencePath := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
 	anchorsPath := fs.String("anchors", "runtimex-anchors.log", "path to append anchors to")
+	keyPath := fs.String("anchor-key", "", "optional Ed25519 private key (hex) to sign anchors")
+	keyID := fs.String("key-id", "", "identifier for the signing key (required with -anchor-key)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -40,6 +42,22 @@ func cmdAnchor(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+
+	signed := false
+	if *keyPath != "" {
+		if *keyID == "" {
+			return fmt.Errorf("-key-id is required when signing with -anchor-key")
+		}
+		priv, err := loadAnchorPrivateKey(*keyPath)
+		if err != nil {
+			return err
+		}
+		if err := evidence.SignAnchors(anchors, priv, *keyID); err != nil {
+			return err
+		}
+		signed = true
+	}
+
 	if err := evidence.NewFileAnchorer(*anchorsPath).Publish(context.Background(), anchors); err != nil {
 		return err
 	}
@@ -48,6 +66,10 @@ func cmdAnchor(args []string, out io.Writer) error {
 		fmt.Fprintf(out, "anchored tenant %-16s seq %-6d head %s root %s\n",
 			a.Tenant, a.Sequence, a.Head[:16], a.MerkleRoot[:16])
 	}
-	fmt.Fprintf(out, "published %d anchor(s) to %s\n", len(anchors), *anchorsPath)
+	if signed {
+		fmt.Fprintf(out, "published %d signed anchor(s) (key %s) to %s\n", len(anchors), *keyID, *anchorsPath)
+	} else {
+		fmt.Fprintf(out, "published %d anchor(s) to %s\n", len(anchors), *anchorsPath)
+	}
 	return nil
 }

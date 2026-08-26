@@ -44,6 +44,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return cmdVerify(args[1:], out)
 	case "anchor":
 		return cmdAnchor(args[1:], out)
+	case "keygen":
+		return cmdKeygen(args[1:], out)
 	case "policy":
 		return cmdPolicy(args[1:], out)
 	case "help", "-h", "--help":
@@ -83,6 +85,7 @@ Commands:
   serve     Run the enforcement gateway
   verify    Independently verify a decision evidence chain
   anchor    Publish external anchors committing to the evidence chain
+  keygen    Generate an Ed25519 anchor signing keypair
   policy    Compile and lint policy packs
   version   Print the build version
 

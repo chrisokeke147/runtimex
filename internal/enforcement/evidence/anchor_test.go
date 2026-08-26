@@ -2,6 +2,8 @@ package evidence
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"path/filepath"
 	"testing"
 	"time"
@@ -228,4 +230,61 @@ func asAnchorMismatch(err error, target **AnchorMismatch) bool {
 		*target = m
 	}
 	return ok
+}
+
+func TestSignedAnchorRoundTrip(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	recs, _ := buildChain(t, 3)
+	anchors, err := ComputeAnchors(recs, time.Now())
+	if err != nil {
+		t.Fatalf("compute: %v", err)
+	}
+	if err := SignAnchors(anchors, priv, "k1"); err != nil {
+		t.Fatalf("sign: %v", err)
+	}
+	for _, a := range anchors {
+		if a.KeyID != "k1" || a.Signature == "" {
+			t.Fatal("anchor was not signed")
+		}
+	}
+	if err := VerifyAnchorSignatures(anchors, pub); err != nil {
+		t.Errorf("valid signatures rejected: %v", err)
+	}
+}
+
+func TestSignedAnchorRejectsTamperedField(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	recs, _ := buildChain(t, 2)
+	anchors, _ := ComputeAnchors(recs, time.Now())
+	_ = SignAnchors(anchors, priv, "k1")
+
+	// Flip the committed head after signing: the signature must no longer verify.
+	anchors[0].Head = "deadbeef" + anchors[0].Head[8:]
+	if err := VerifyAnchorSignatures(anchors, pub); err == nil {
+		t.Fatal("tampered anchor passed signature verification")
+	}
+}
+
+func TestSignedAnchorRejectsWrongKey(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	recs, _ := buildChain(t, 2)
+	anchors, _ := ComputeAnchors(recs, time.Now())
+	_ = SignAnchors(anchors, priv, "k1")
+
+	if err := VerifyAnchorSignatures(anchors, otherPub); err == nil {
+		t.Fatal("anchor verified under a key that did not sign it")
+	}
+}
+
+func TestUnsignedAnchorFailsWhenKeyRequired(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	recs, _ := buildChain(t, 1)
+	anchors, _ := ComputeAnchors(recs, time.Now())
+	if err := VerifyAnchorSignatures(anchors, pub); err == nil {
+		t.Fatal("unsigned anchor accepted when a verification key was supplied")
+	}
 }

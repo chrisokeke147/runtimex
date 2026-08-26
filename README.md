@@ -85,6 +85,7 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Deterministic secret/PII detection populating `classification` | ✅ |
 | Durable storage (SQLite single-node; Postgres later, same interface) | ✅ `serve -db` |
 | External evidence anchoring (Merkle roots) | ✅ `runtimex anchor` / `verify -anchors` |
+| Signed anchors (Ed25519, control-plane key) | ✅ `runtimex keygen` / `anchor -anchor-key` / `verify -anchor-key` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
 | Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |

@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -31,6 +33,7 @@ func cmdVerify(args []string, out io.Writer) error {
 	fs := newFlagSet("verify", out)
 	path := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
 	anchorsPath := fs.String("anchors", "", "optional anchor file to check the chain against")
+	anchorKeyPath := fs.String("anchor-key", "", "optional Ed25519 public key (hex) to verify anchor signatures")
 	quiet := fs.Bool("quiet", false, "print only the result")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -76,6 +79,19 @@ func cmdVerify(args []string, out io.Writer) error {
 		if err := verifyAgainstAnchors(records, anchors); err != nil {
 			fmt.Fprintf(out, "ANCHOR VERIFICATION FAILED: %v\n", err)
 			return fmt.Errorf("evidence chain diverges from its anchors")
+		}
+		if *anchorKeyPath != "" {
+			pub, err := loadAnchorPublicKey(*anchorKeyPath)
+			if err != nil {
+				return err
+			}
+			if err := verifyAnchorSignatures(anchors, pub); err != nil {
+				fmt.Fprintf(out, "ANCHOR SIGNATURE VERIFICATION FAILED: %v\n", err)
+				return fmt.Errorf("anchor signatures did not verify")
+			}
+			if !*quiet {
+				fmt.Fprintf(out, "verified signatures on %d anchor(s) with key in %s\n", len(anchors), *anchorKeyPath)
+			}
 		}
 		if !*quiet {
 			fmt.Fprintf(out, "checked against %d anchor(s) in %s\n", len(anchors), *anchorsPath)
@@ -259,6 +275,59 @@ type anchorRecord struct {
 	Head       string `json:"head"`
 	MerkleRoot string `json:"merkle_root"`
 	AnchoredAt string `json:"anchored_at"`
+
+	KeyID     string `json:"key_id,omitempty"`
+	Signature string `json:"signature,omitempty"`
+}
+
+// signingBytes recomputes the canonical bytes an anchor signature covers, from
+// this file's own implementation rather than the producer's, so signature
+// verification does not trust the code that produced the signature. It must
+// match evidence.Anchor.SigningBytes byte for byte; a test asserts it does.
+func (a anchorRecord) signingBytes() []byte {
+	var b bytes.Buffer
+	b.WriteString("rtx-anchor-v1\n")
+	writeLenField(&b, a.Tenant)
+	writeLenUint(&b, a.Sequence)
+	writeLenUint(&b, uint64(a.Count))
+	writeLenField(&b, a.Head)
+	writeLenField(&b, a.MerkleRoot)
+	writeLenField(&b, a.AnchoredAt)
+	return b.Bytes()
+}
+
+func writeLenField(b *bytes.Buffer, s string) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], uint64(len(s)))
+	b.Write(n[:])
+	b.WriteString(s)
+}
+
+func writeLenUint(b *bytes.Buffer, v uint64) {
+	var n [8]byte
+	binary.BigEndian.PutUint64(n[:], v)
+	b.Write(n[:])
+}
+
+// verifyAnchorSignatures independently checks every anchor's Ed25519 signature
+// against the trusted public key. This is the check that a full-log-plus-anchor
+// rewrite cannot pass: recomputing head and Merkle root is easy for whoever
+// owns the files, but forging a signature without the private key is not.
+func verifyAnchorSignatures(anchors []anchorRecord, pub ed25519.PublicKey) error {
+	for _, a := range anchors {
+		if a.Signature == "" {
+			return fmt.Errorf("tenant %s sequence %d: anchor is unsigned but a verification key was supplied",
+				a.Tenant, a.Sequence)
+		}
+		sig, err := hex.DecodeString(a.Signature)
+		if err != nil {
+			return fmt.Errorf("tenant %s sequence %d: signature is not hex: %w", a.Tenant, a.Sequence, err)
+		}
+		if !ed25519.Verify(pub, a.signingBytes(), sig) {
+			return fmt.Errorf("tenant %s sequence %d: anchor signature verification failed", a.Tenant, a.Sequence)
+		}
+	}
+	return nil
 }
 
 func readAnchors(path string) ([]anchorRecord, error) {

@@ -138,14 +138,40 @@ Merkle root from its own implementation — it does not trust the producer's cod
 rewrite of the whole log, rebuilt so it is internally valid, still fails anchor
 verification.
 
+## Signed anchors
+
+Anchoring alone still has one gap: an attacker who controls **both** the evidence
+log and the anchor file can rewrite the log, recompute a matching head and Merkle
+root, republish the anchor, and the structural check passes. A signature closes
+it.
+
+`runtimex keygen` produces an Ed25519 keypair. The private key is a control-plane
+secret — it must never be deployed to a data-plane host, because the entire value
+of the signature is that the party who can rewrite the evidence log cannot also
+produce a valid one. `runtimex anchor -anchor-key <priv> -key-id <id>` signs each
+anchor over its canonical, length-prefixed form; `runtimex verify -anchor-key
+<pub>` requires every anchor to carry a valid signature under the trusted key.
+
+The signature covers the committed fields (tenant, sequence, count, head, Merkle
+root, timestamp) and excludes the signature and key id themselves. As with the
+Merkle root, the verifier recomputes the signed bytes from **its own**
+implementation, and `TestVerifierSigningBytesMatchLibrary` asserts the two agree
+byte for byte — so a bug or backdoor in the producer's encoding cannot hide
+behind the producer agreeing with itself. `TestSignedAnchorCatchesFullRewrite`
+proves the property live: anchors re-signed with a forged key fail verification
+against the real public key.
+
+A verifier that supplies a key rejects an unsigned anchor rather than silently
+accepting it, so downgrade-to-unsigned is not a bypass.
+
 ## What this does not yet do
 
-- No signature over records or anchors. The chain proves internal consistency
-  and (with anchoring) continuity against an external commitment, not authorship.
-  Signed anchors are the next increment.
+- No signature over individual records. Anchors are signed; the per-record chain
+  still proves internal consistency and continuity, not per-record authorship.
+  Anchor signatures cover the records transitively via the head and Merkle root.
 - No WORM storage built in. The log and anchor file are ordinary files; pointing
   the anchor sink at S3 Object Lock is a deployment step, not yet a code path.
 
-Stated plainly because a tamper-*evident* chain plus anchoring is strong, but it
-is not the same as signed, WORM-backed records, and the difference is exactly
-what an auditor will ask about.
+Stated plainly because a signed-anchored chain is strong, but a built-in
+WORM-backed sink is stronger still, and the difference is exactly what an auditor
+will ask about.
