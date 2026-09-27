@@ -42,6 +42,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -128,7 +129,9 @@ func (r Record) canonicalBytes() []byte {
 	wn := func(n int64) { fmt.Fprintf(&b, "#%d;", n) }
 
 	b.WriteString("runtimex-evidence/v1\n")
-	wn(int64(r.Sequence))
+	// Formatted as uint64 directly: identical bytes to the historical int64
+	// encoding for every sequence below 2^63, without wrapping negative above it.
+	fmt.Fprintf(&b, "#%d;", r.Sequence)
 	w(r.Tenant)
 	w(r.DecisionID)
 	w(r.ContractID)
@@ -258,7 +261,7 @@ func Open(path string) (*Writer, error) {
 		}
 	}
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Clean(path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, fmt.Errorf("evidence: cannot open log: %w", err)
 	}
@@ -318,7 +321,7 @@ func (w *Writer) Close() error {
 
 // ReadFile loads every record from a chain log.
 func ReadFile(path string) ([]Record, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}

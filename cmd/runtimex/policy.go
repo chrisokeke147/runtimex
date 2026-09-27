@@ -53,7 +53,7 @@ func policyCompile(args []string, out io.Writer, showCedar bool) error {
 
 	var packs []policy.Pack
 	for _, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(filepath.Clean(p))
 		if err != nil {
 			return fmt.Errorf("policy: cannot read %s: %w", p, err)
 		}

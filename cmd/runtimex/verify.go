@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
@@ -39,7 +40,7 @@ func cmdVerify(args []string, out io.Writer) error {
 		return err
 	}
 
-	f, err := os.Open(*path)
+	f, err := os.Open(filepath.Clean(*path))
 	if err != nil {
 		return fmt.Errorf("cannot open evidence log: %w", err)
 	}
@@ -161,7 +162,8 @@ func (r verifiedRecord) recomputeHash() string {
 		b.WriteString(fmt.Sprintf("#%d;", n))
 	}
 
-	number(int64(r.Sequence))
+	// uint64 formatted directly; must match the writer byte for byte.
+	b.WriteString(fmt.Sprintf("#%d;", r.Sequence))
 	for _, s := range []string{
 		r.Tenant, r.DecisionID, r.ContractID,
 		r.AgentID, r.AgentName, r.AgentVersion, r.SubjectID, r.SubjectRole, r.Assertion,
@@ -289,7 +291,11 @@ func (a anchorRecord) signingBytes() []byte {
 	b.WriteString("rtx-anchor-v1\n")
 	writeLenField(&b, a.Tenant)
 	writeLenUint(&b, a.Sequence)
-	writeLenUint(&b, uint64(a.Count))
+	count := uint64(0) // a negative count can only be forged; encode as 0 so its signature fails
+	if a.Count > 0 {
+		count = uint64(a.Count)
+	}
+	writeLenUint(&b, count)
 	writeLenField(&b, a.Head)
 	writeLenField(&b, a.MerkleRoot)
 	writeLenField(&b, a.AnchoredAt)
@@ -331,7 +337,7 @@ func verifyAnchorSignatures(anchors []anchorRecord, pub ed25519.PublicKey) error
 }
 
 func readAnchors(path string) ([]anchorRecord, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("cannot open anchor file: %w", err)
 	}

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 )
@@ -61,7 +62,7 @@ func (a Anchor) SigningBytes() []byte {
 	b.WriteString("rtx-anchor-v1\n")
 	writeField(&b, a.Tenant)
 	writeUint(&b, a.Sequence)
-	writeUint(&b, uint64(a.Count))
+	writeUint(&b, nonNegative(a.Count))
 	writeField(&b, a.Head)
 	writeField(&b, a.MerkleRoot)
 	writeField(&b, a.AnchoredAt)
@@ -75,6 +76,16 @@ func writeField(b *bytes.Buffer, s string) {
 	binary.BigEndian.PutUint64(n[:], uint64(len(s)))
 	b.Write(n[:])
 	b.WriteString(s)
+}
+
+// nonNegative converts a count for encoding. ComputeAnchors only produces
+// counts from len(), so a negative one can only come from a forged anchor file;
+// it encodes as 0, and that anchor's signature then fails to verify.
+func nonNegative(n int) uint64 {
+	if n < 0 {
+		return 0
+	}
+	return uint64(n)
 }
 
 func writeUint(b *bytes.Buffer, v uint64) {
@@ -222,7 +233,7 @@ func NewFileAnchorer(path string) *FileAnchorer { return &FileAnchorer{path: pat
 
 // Publish appends the anchors to the file, flushed before returning.
 func (f *FileAnchorer) Publish(_ context.Context, anchors []Anchor) error {
-	fh, err := os.OpenFile(f.path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	fh, err := os.OpenFile(filepath.Clean(f.path), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return fmt.Errorf("evidence: cannot open anchor file: %w", err)
 	}
@@ -241,7 +252,7 @@ func (f *FileAnchorer) Publish(_ context.Context, anchors []Anchor) error {
 
 // ReadAnchorFile loads anchors from a FileAnchorer file.
 func ReadAnchorFile(path string) ([]Anchor, error) {
-	fh, err := os.Open(path)
+	fh, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
 	}

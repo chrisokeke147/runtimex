@@ -3,7 +3,10 @@ package whatsapp
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/sha1"
+	// #nosec G505 -- Twilio defines X-Twilio-Signature as HMAC-SHA1; RuntimeX
+	// verifies it and cannot choose the algorithm. HMAC-SHA1 is not affected by
+	// SHA-1 collision attacks. The approval itself is authorized by the OTP.
+	"crypto/sha1" // #nosec G505 -- mandated by Twilio, see comment above
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -115,7 +118,7 @@ func (t *TwilioTransport) ValidateSignature(publicURL string, form url.Values, s
 		sb.WriteString(form.Get(k))
 	}
 
-	mac := hmac.New(sha1.New, []byte(t.AuthToken))
+	mac := hmac.New(sha1.New, []byte(t.AuthToken)) // #nosec G401 -- mandated by Twilio, see import
 	mac.Write([]byte(sb.String()))
 	expected := base64.StdEncoding.EncodeToString(mac.Sum(nil))
 	return hmac.Equal([]byte(expected), []byte(signature))

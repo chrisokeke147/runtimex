@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/runtimex/runtimex/internal/adapters/httpupstream"
@@ -280,7 +281,7 @@ func adminTool(args []string, out io.Writer) error {
 	if err := requireFlags("tenant", *tenant, "manifest", *manifest); err != nil {
 		return err
 	}
-	data, err := os.ReadFile(*manifest)
+	data, err := os.ReadFile(filepath.Clean(*manifest))
 	if err != nil {
 		return fmt.Errorf("admin: cannot read manifest: %w", err)
 	}

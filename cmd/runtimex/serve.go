@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -242,7 +243,7 @@ func loadEngine(dir string) (*policy.Engine, error) {
 	}
 	var packs []policy.Pack
 	for _, p := range paths {
-		data, err := os.ReadFile(p)
+		data, err := os.ReadFile(filepath.Clean(p))
 		if err != nil {
 			return nil, fmt.Errorf("serve: cannot read %s: %w", p, err)
 		}
