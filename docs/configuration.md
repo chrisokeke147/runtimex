@@ -63,7 +63,28 @@ runtimex admin grant -db rtx.db -tenant ten_acme \
 # The downstream secret — piped, never typed or passed as a flag.
 printf '%s' "$WALLET_API_SECRET" | \
   runtimex admin secret enroll -db rtx.db -tenant ten_acme -tool wallet
+
+# Where authorized actions are executed. {operation} becomes the operation name.
+runtimex admin upstream set -db rtx.db -tenant ten_acme -tool wallet \
+  -url 'https://api.your-rail.example/v1/{operation}'
 ```
+
+### How `/v1/execute` calls your provider
+
+On a permitting verdict RuntimeX sends `POST <url>` with:
+
+- the credential in `Authorization: Bearer <secret>` by default, or in any other
+  header via `-auth-header X-Api-Key` (raw value; add `-auth-prefix` if your
+  provider wants one);
+- the parameters as canonical JSON **after** obligations were applied
+  (redacted fields removed, caps enforced);
+- `Idempotency-Key` set to the action contract id — have your provider honour it
+  so an authorized action can never execute twice.
+
+Redirects are never followed (the 3xx is returned), so the credential only ever
+goes to the host you configured. Endpoints must be HTTPS; `-allow-insecure-http`
+permits plain HTTP to a loopback host for local development only. A DENY or an
+unsatisfied REQUIRE_APPROVAL never reaches your provider at all.
 
 Names must line up with your policy packs: a rule matching
 `agent: ["payments-agent"]` only fires for keys created with that `-agent-name`,
@@ -111,10 +132,8 @@ RuntimeX becomes advisory for that tool. RuntimeX cannot detect this for you.
 
 ## Not yet available
 
-- **Real HTTP upstreams for `/v1/execute`.** Enrolled secrets are stored, but
-  outside the dev seed there is no adapter that calls your provider, so
-  `/v1/execute` reports that execution is not configured. `/v1/decide` works
-  fully. This is the next increment.
+- Response inspection: a provider's response is returned to the agent without
+  secret/PII scanning.
 - Role-based approvers (`role:finance`) resolve only through the development
   number map; only `subject:self` resolves from the directory.
 - Listing, rotating and revoking keys/subjects through `admin`.
