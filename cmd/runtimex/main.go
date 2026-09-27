@@ -50,6 +50,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return cmdAdmin(args[1:], os.Stdin, out)
 	case "mcp":
 		return cmdMCP(args[1:], os.Stdin, out, errOut)
+	case "dashboard":
+		return cmdDashboard(args[1:], out)
 	case "policy":
 		return cmdPolicy(args[1:], out)
 	case "help", "-h", "--help":
@@ -92,6 +94,7 @@ Commands:
   keygen    Generate an Ed25519 anchor signing keypair
   admin     Provision keys, subjects, tools, grants and secrets
   mcp       Proxy an MCP server through RuntimeX (pin, run)
+  dashboard Serve the read-only operator dashboard
   policy    Compile and lint policy packs
   version   Print the build version
 

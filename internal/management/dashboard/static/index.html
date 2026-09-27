@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RuntimeX Dashboard</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>RuntimeX</div>
+    <div class="meta" id="meta"></div>
+    <button id="signout" class="ghost" hidden>Sign out</button>
+  </header>
+
+  <main>
+    <section id="login" class="card login">
+      <h1>Operator sign-in</h1>
+      <p>Enter a <strong>control-plane</strong> key. It is kept only for this browser tab and sent to this server alone.</p>
+      <form id="login-form" autocomplete="off">
+        <label for="key">Control-plane key</label>
+        <input id="key" type="password" spellcheck="false" placeholder="rtx_cp_…" required>
+        <button type="submit">Open dashboard</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="app" hidden>
+      <div class="chain" id="chain" role="status"></div>
+
+      <div class="tiles">
+        <div class="tile"><div class="label">Decisions</div><div class="value" id="t-total">–</div></div>
+        <div class="tile deny"><div class="label">Denied</div><div class="value" id="t-deny">–</div></div>
+        <div class="tile hold"><div class="label">Held for approval</div><div class="value" id="t-hold">–</div></div>
+        <div class="tile deny"><div class="label">Consequential actions blocked</div><div class="value" id="t-conseq">–</div><div class="sub">irreversible or sensitive, denied</div></div>
+        <div class="tile warn"><div class="label">Unverified identity claims</div><div class="value" id="t-unverified">–</div><div class="sub">subjects RuntimeX could not vouch for</div></div>
+      </div>
+
+      <p class="note">Monetary value blocked is not shown: RuntimeX never stores action parameters — the evidence log keeps only their hash.</p>
+
+      <div class="grid">
+        <div class="card">
+          <h2>Top reasons</h2>
+          <ol class="counts" id="reasons"></ol>
+        </div>
+        <div class="card">
+          <h2>By agent</h2>
+          <ol class="counts" id="agents"></ol>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recent decisions <span class="hint">newest first · every row is a verifiable evidence record</span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Time (UTC)</th><th>Verdict</th><th>Action</th><th>Agent</th><th>Subject</th><th>Risk</th><th>Reasons</th><th>Evidence</th></tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="empty" hidden>No decisions yet for this tenant.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

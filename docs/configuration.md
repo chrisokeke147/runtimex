@@ -221,3 +221,24 @@ approval:
   `runtimex admin subject set -db rtx.db -tenant ten_acme -id fin_ada -type user -role finance -contact +2348012345678`
 - Any other selector (e.g. `role finance`, `subject:me`) is rejected when the
   policy loads, rather than compiling into an approval nobody can grant.
+
+## 7. Operator dashboard
+
+```bash
+runtimex admin key create -db rtx.db -tenant ten_acme -agent-name ops -agent-version 1 -class control_plane
+runtimex dashboard -db rtx.db -evidence runtimex-evidence.log      # http://127.0.0.1:8081
+```
+
+Sign in with the **control-plane** key; it is kept only for that browser tab.
+Agent (data-plane) keys are refused, and each key sees only its own tenant.
+Everything shown is computed from the evidence log on each request — no sample
+data, no separate store — and every row carries its evidence hash. If the chain
+fails verification, the dashboard says so at the top.
+
+The dashboard serves on loopback by default. To serve it on another address you
+must give it TLS (`-tls-cert`, `-tls-key`); it refuses to send the key in the
+clear. Keep it off the data-plane port agents reach.
+
+It does not show the monetary value of blocked actions: RuntimeX never stores
+action parameters, only their hash. Showing amounts would mean storing them —
+a privacy decision, not a display option.

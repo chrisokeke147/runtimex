@@ -14,8 +14,12 @@ type ReasonCode string
 
 const (
 	// Policy outcomes.
-	ReasonPolicyMatch       ReasonCode = "POLICY.MATCH"
-	ReasonPolicyNoMatch     ReasonCode = "POLICY.NO_MATCH_DEFAULT_DENY"
+	ReasonPolicyMatch ReasonCode = "POLICY.MATCH"
+	// ReasonPolicyNoMatch: no policy rule matched, so the capability grant —
+	// which already denied anything ungranted before policy ran — decides.
+	// Formerly "POLICY.NO_MATCH_DEFAULT_DENY", a misnomer that appeared on
+	// ALLOW decisions; records written under the old name still verify.
+	ReasonPolicyNoMatch     ReasonCode = "POLICY.NO_MATCH_GRANT_PERMITS"
 	ReasonPolicyConflict    ReasonCode = "POLICY.CONFLICT_RESOLVED_DENY"
 	ReasonPolicyBundleStale ReasonCode = "POLICY.BUNDLE_STALE"
 

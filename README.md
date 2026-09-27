@@ -96,7 +96,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
 | TypeScript SDK (zero-dependency, same surface) | ✅ [`sdk/typescript`](sdk/typescript) |
 | MCP proxy (manifest pinning, per-call authorization, result screening) | ✅ [`runtimex mcp`](docs/mcp.md) |
-| Dashboard, semantic detection, HTTP/SSE MCP transport | ⬜ |
+| Operator dashboard (read-only, over the evidence log) | ✅ `runtimex dashboard` |
+| Semantic detection, HTTP/SSE MCP transport | ⬜ |
 
 ### Enforcement is per tool
 
