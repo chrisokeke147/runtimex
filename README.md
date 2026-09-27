@@ -95,7 +95,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Provisioning, revocation and rotation (`runtimex admin`) with a hash-chained audit log | ✅ see [configuration](docs/configuration.md) |
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
 | TypeScript SDK (zero-dependency, same surface) | ✅ [`sdk/typescript`](sdk/typescript) |
-| MCP adapter, dashboard, semantic detection | ⬜ |
+| MCP proxy (manifest pinning, per-call authorization, result screening) | ✅ [`runtimex mcp`](docs/mcp.md) |
+| Dashboard, semantic detection, HTTP/SSE MCP transport | ⬜ |
 
 ### Enforcement is per tool
 
@@ -138,6 +139,7 @@ vocabulary in the engine; no direct printing from the enforcement path.
 - [Policy engine](docs/policy-engine.md)
 - [Decision evidence](docs/decision-evidence.md)
 - [Developer guide](docs/developer-guide.md)
+- [MCP proxy](docs/mcp.md) — pin an MCP server and put RuntimeX in front of it
 - [Configuration and provisioning](docs/configuration.md) — every key and setting you supply
 - [TRY policy pack](docs/try-policy-pack.md)
 

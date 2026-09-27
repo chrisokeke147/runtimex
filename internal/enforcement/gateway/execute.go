@@ -9,6 +9,7 @@ import (
 	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/inspect"
+	"github.com/runtimex/runtimex/internal/enforcement/obligations"
 )
 
 // executeResponse is what a successful enforced call returns.
@@ -191,27 +192,14 @@ func applyObligations(ac actioncontract.ActionContract, obs []decision.Obligatio
 		return ac, nil
 	}
 
-	params, err := decodeParams(ac)
+	params, err := obligations.Decode(ac.Parameters.Raw())
 	if err != nil {
 		return actioncontract.ActionContract{}, err
 	}
-
-	for _, o := range obs {
-		switch o.Kind {
-		case decision.ObligationRedact:
-			for _, path := range o.Paths {
-				deleteParam(params, path)
-			}
-		case decision.ObligationConstrainParameter:
-			if err := capParam(params, o.Path, o.Max); err != nil {
-				return actioncontract.ActionContract{}, err
-			}
-		case decision.ObligationRequireApproval:
-			// Should never reach a permitting decision; guarded for safety.
-			return actioncontract.ActionContract{}, errors.New("approval obligation on a permitting decision")
-		default:
-			return actioncontract.ActionContract{}, errors.New("unknown obligation kind: " + string(o.Kind))
-		}
+	// The one shared implementation, so /v1/execute and the MCP proxy apply an
+	// obligation identically.
+	if err := obligations.Apply(params, obs); err != nil {
+		return actioncontract.ActionContract{}, err
 	}
 
 	return rebuildContract(ac, params)

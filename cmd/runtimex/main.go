@@ -48,6 +48,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return cmdKeygen(args[1:], out)
 	case "admin":
 		return cmdAdmin(args[1:], os.Stdin, out)
+	case "mcp":
+		return cmdMCP(args[1:], os.Stdin, out, errOut)
 	case "policy":
 		return cmdPolicy(args[1:], out)
 	case "help", "-h", "--help":
@@ -89,6 +91,7 @@ Commands:
   anchor    Publish external anchors committing to the evidence chain
   keygen    Generate an Ed25519 anchor signing keypair
   admin     Provision keys, subjects, tools, grants and secrets
+  mcp       Proxy an MCP server through RuntimeX (pin, run)
   policy    Compile and lint policy packs
   version   Print the build version
 

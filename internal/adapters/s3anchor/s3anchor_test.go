@@ -104,6 +104,9 @@ func verifySignature(r *http.Request, body []byte) error {
 
 var fixedNow = time.Date(2026, 9, 27, 10, 0, 0, 0, time.UTC)
 
+// anchorPrefix is where an object published at fixedNow lands.
+const anchorPrefix = "prod/anchors/" + "20260927T100000"
+
 func anchorerFor(t *testing.T, srv *httptest.Server, mutate func(*Config)) *Anchorer {
 	t.Helper()
 	cfg := Config{
@@ -132,14 +135,14 @@ func TestPublishWritesLockedSignedObject(t *testing.T) {
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
 
-	key, err := anchorerFor(t, srv, nil).PublishKey(context.Background(), sampleAnchors())
+	objectName, err := anchorerFor(t, srv, nil).PublishKey(context.Background(), sampleAnchors())
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	if !strings.HasPrefix(key, "prod/anchors/20260927T100000") || !strings.HasSuffix(key, ".jsonl") {
-		t.Errorf("unexpected key %q", key)
+	if !strings.HasPrefix(objectName, anchorPrefix) || !strings.HasSuffix(objectName, ".jsonl") {
+		t.Errorf("unexpected object name %q", objectName)
 	}
-	path := "/rtx-evidence/" + key
+	path := "/rtx-evidence/" + objectName
 	h := fake.headers[path]
 	if h == nil {
 		t.Fatalf("no object at %s", path)

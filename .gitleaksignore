@@ -1,0 +1,2 @@
+# Reviewed false positive: an S3 object-name prefix in a test was matched by the generic-api-key rule.
+59f0a27d9b22fe1f45f46ed0f6059eea9766fdc4:internal/adapters/s3anchor/s3anchor_test.go:generic-api-key:139
