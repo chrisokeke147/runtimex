@@ -171,8 +171,8 @@ func runSession(t *testing.T, poison bool) (map[float64]map[string]any, []string
 	t.Helper()
 	dir := t.TempDir()
 	pins := filepath.Join(dir, "pins.json")
-	var discard bytes.Buffer
-	if err := cmdMCP(append([]string{"pin", "-pins", pins, "-server", "wallet-mcp"}, serverCommand(t)...), nil, &discard, &discard); err != nil {
+	var pinOut, pinErr bytes.Buffer // separate: stdout and stderr are written concurrently
+	if err := cmdMCP(append([]string{"pin", "-pins", pins, "-server", "wallet-mcp"}, serverCommand(t)...), nil, &pinOut, &pinErr); err != nil {
 		t.Fatalf("pin: %v", err)
 	}
 	if poison {

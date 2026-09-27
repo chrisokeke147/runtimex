@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/runtimex/runtimex/internal/adapters/mcp"
@@ -29,6 +30,9 @@ import (
 // server>` instead of the server itself. Stdout carries the protocol and nothing
 // else; diagnostics go to stderr.
 func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
+	// Diagnostics reach stderr from several goroutines at once (the proxy, and
+	// the copier relaying the server's own stderr), so writes are serialised.
+	stderr = &lockedWriter{w: stderr}
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, mcpUsage)
 		return errors.New("mcp: expected pin or run")
@@ -72,9 +76,10 @@ func splitCommand(args []string) ([]string, []string, error) {
 }
 
 func startServer(ctx context.Context, command []string, stderr io.Writer) (*exec.Cmd, io.WriteCloser, io.ReadCloser, error) {
-	// #nosec G204 -- the server command is the operator's own configuration,
-	// exactly as if the MCP client launched it directly.
-	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	// The server command is the operator's own configuration, launched exactly
+	// as the MCP client would have launched it directly; no agent input reaches
+	// it.
+	cmd := exec.CommandContext(ctx, command[0], command[1:]...) // #nosec G204 G702 -- operator-configured server command
 	cmd.Stderr = stderr
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -344,4 +349,16 @@ func writeDraftManifest(path, server string, tools []mcp.Tool) error {
 		return err
 	}
 	return os.WriteFile(filepath.Clean(path), append(b, '\n'), 0o600)
+}
+
+// lockedWriter serialises writes from concurrent goroutines.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
