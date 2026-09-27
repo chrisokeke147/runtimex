@@ -93,6 +93,17 @@ CREATE TABLE IF NOT EXISTS upstreams (
     PRIMARY KEY (tenant, tool_name)
 );
 
+CREATE TABLE IF NOT EXISTS admin_audit (
+    seq       INTEGER PRIMARY KEY,   -- 1, 2, 3 ... no gaps
+    at_ns     INTEGER NOT NULL,
+    actor     TEXT NOT NULL,
+    action    TEXT NOT NULL,
+    tenant    TEXT NOT NULL,
+    target    TEXT NOT NULL,         -- identifiers only; never a secret or key
+    prev_hash TEXT NOT NULL,
+    hash      TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS approval_code_numbers (
     number     TEXT PRIMARY KEY,     -- latest request delivered to this number
     request_id TEXT NOT NULL

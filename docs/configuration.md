@@ -120,6 +120,36 @@ and `tool:`/`operation` in rules must match the manifest.
 `compensating_operation`) · `irreversible`. Unknown fields are rejected, so a
 misspelled constraint fails loudly instead of being silently dropped.
 
+### Managing and revoking
+
+Every change below takes effect on a **running** server immediately — `serve
+-db` reads this database on each request — and is recorded in the admin audit
+log.
+
+```bash
+runtimex admin show -db rtx.db -tenant ten_acme        # keys, subjects, tools, grants, enforcement mode
+
+# A key leaked? Revoke it by the digest prefix `key list` shows. The next
+# request presenting it gets 401.
+runtimex admin key list   -db rtx.db -tenant ten_acme
+runtimex admin key revoke -db rtx.db -digest 360c42236694
+runtimex admin key rotate -db rtx.db -digest 360c42236694   # new key, same identity; old one revoked
+
+runtimex admin grant revoke   -db rtx.db -tenant ten_acme -agent-name payments-agent -tool wallet -ops withdraw
+runtimex admin tool status    -db rtx.db -tenant ten_acme -tool wallet -status disabled   # incident stop
+runtimex admin secret remove  -db rtx.db -tenant ten_acme -tool wallet
+runtimex admin upstream remove -db rtx.db -tenant ten_acme -tool wallet
+runtimex admin subject remove -db rtx.db -tenant ten_acme -id usr_083
+
+runtimex admin audit -db rtx.db              # who changed what, when
+runtimex admin audit -db rtx.db -verify      # detect edited, reordered or deleted entries
+```
+
+Listings never show key material, secrets or full phone numbers (contacts appear
+as `••••5678`). The audit chain detects partial tampering; like an unanchored
+evidence log, it cannot stop someone with write access to the database file from
+rewriting it wholesale — restrict who can reach that file.
+
 ## 4. Evidence anchoring (recommended)
 
 ```bash
@@ -142,4 +172,3 @@ RuntimeX becomes advisory for that tool. RuntimeX cannot detect this for you.
 
 - Role-based approvers (`role:finance`) resolve only through the development
   number map; only `subject:self` resolves from the directory.
-- Listing, rotating and revoking keys/subjects through `admin`.

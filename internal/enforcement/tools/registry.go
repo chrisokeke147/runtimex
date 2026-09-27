@@ -108,9 +108,28 @@ func (r *Registry) Grant(g Grant) error {
 	return r.backend.PutGrant(g)
 }
 
-// Revoke removes a capability.
-func (r *Registry) Revoke(g Grant) {
-	_ = r.backend.DeleteGrant(g)
+// Revoke removes a capability. A storage failure is returned rather than
+// swallowed: an operator revoking access during an incident must know whether
+// it took effect.
+func (r *Registry) Revoke(g Grant) error {
+	if err := r.backend.DeleteGrant(g); err != nil {
+		return fmt.Errorf("tools: cannot revoke grant: %w", err)
+	}
+	return nil
+}
+
+// SetStatus sets a tool's status (active, quarantined, disabled). Re-activating
+// a tool does not bypass integrity: Resolve still checks the manifest digest.
+func (r *Registry) SetStatus(tenant principal.TenantID, toolName string, status tool.Status) error {
+	switch status {
+	case tool.StatusActive, tool.StatusQuarantined, tool.StatusDisabled:
+	default:
+		return fmt.Errorf("tools: unknown status %q", status)
+	}
+	if err := r.backend.SetToolStatus(tenant, toolName, status); err != nil {
+		return fmt.Errorf("tools: cannot set status of %q: %w", toolName, err)
+	}
+	return nil
 }
 
 // Quarantine marks a tool unusable. Used when drift is detected and by
