@@ -257,3 +257,22 @@ test("trailing slash in base url is normalized", async () => {
   }).decide({ tool: "t" });
   assert.equal(cap[0]!.url, "http://localhost:8080/v1/decide");
 });
+
+test("execute surfaces a withheld response", async () => {
+  const r = await client(
+    jsonFetch(200, {
+      decision_id: "dec_w",
+      verdict: "ALLOW",
+      executed: true,
+      brokered: true,
+      upstream_status: 200,
+      response_withheld: true,
+      response_classifications: ["secret.api_key"],
+    }, []),
+  ).execute({ tool: "wallet" });
+  // The action happened; only its response was held back.
+  assert.ok(r.executed);
+  assert.ok(r.responseWithheld);
+  assert.deepEqual(r.responseClassifications, ["secret.api_key"]);
+  assert.equal(r.upstreamBody, "");
+});

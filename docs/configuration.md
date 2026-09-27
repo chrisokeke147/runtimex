@@ -86,6 +86,14 @@ goes to the host you configured. Endpoints must be HTTPS; `-allow-insecure-http`
 permits plain HTTP to a loopback host for local development only. A DENY or an
 unsatisfied REQUIRE_APPROVAL never reaches your provider at all.
 
+The provider's response is screened before the agent sees it. If it contains a
+secret (API key, token, private key, RuntimeX key) or a payment card number,
+the body is withheld: the agent gets `executed: true`, the upstream status,
+`response_withheld: true` and the classifications — enough to know the action
+happened and must not be retried, but not the sensitive content. Other PII such
+as an email address is passed through and flagged in
+`response_classifications`.
+
 Names must line up with your policy packs: a rule matching
 `agent: ["payments-agent"]` only fires for keys created with that `-agent-name`,
 and `tool:`/`operation` in rules must match the manifest.
@@ -132,8 +140,6 @@ RuntimeX becomes advisory for that tool. RuntimeX cannot detect this for you.
 
 ## Not yet available
 
-- Response inspection: a provider's response is returned to the agent without
-  secret/PII scanning.
 - Role-based approvers (`role:finance`) resolve only through the development
   number map; only `subject:self` resolves from the directory.
 - Listing, rotating and revoking keys/subjects through `admin`.

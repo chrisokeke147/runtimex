@@ -204,3 +204,43 @@ func BenchmarkInspect(b *testing.B) {
 		_ = d.Classifications(p)
 	}
 }
+
+func TestMintedRuntimeXKeysAreDetected(t *testing.T) {
+	d := New()
+	for _, k := range []string{
+		"rtx_dp_" + strings.Repeat("a1", 32),
+		"rtx_cp_" + strings.Repeat("0f", 32),
+	} {
+		if got := d.ScanText("leaked: " + k); !contains(got, ClassCredential) {
+			t.Errorf("%s...: classes %v, want %s", k[:10], got, ClassCredential)
+		}
+	}
+}
+
+func TestScanTextFindsClassesInFreeText(t *testing.T) {
+	d := New()
+	body := `{"account":"x","note":"contact ops@example.com","key":"AKIAIOSFODNN7EXAMPLE"} card 4111 1111 1111 1111`
+	got := d.ScanText(body)
+	for _, want := range []string{ClassCloudKey, ClassEmail, ClassCard} {
+		if !contains(got, want) {
+			t.Errorf("missing %s in %v", want, got)
+		}
+	}
+	if len(d.ScanText(`{"balance":1200,"currency":"NGN"}`)) != 0 {
+		t.Error("clean text produced classifications")
+	}
+	for _, c := range got {
+		if strings.Contains(c, "AKIA") || strings.Contains(c, "4111") {
+			t.Fatalf("a classification leaked matched content: %q", c)
+		}
+	}
+}
+
+func contains(xs []string, x string) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
+	}
+	return false
+}

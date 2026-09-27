@@ -39,6 +39,7 @@ import (
 	"github.com/runtimex/runtimex/internal/enforcement/approvals"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/runtimex/runtimex/internal/enforcement/inspect"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 )
 
@@ -70,6 +71,12 @@ type UpstreamResolver interface {
 	Upstream(tenant principal.TenantID, toolName string) (credentials.Upstream, bool)
 }
 
+// ResponseInspector classifies a downstream response before it reaches the
+// agent. It reports classifications only, never matched content.
+type ResponseInspector interface {
+	ScanText(s string) []string
+}
+
 // InboundChannel maps an inbound message (a sender identifier and the text they
 // sent) to a pending approval request and verifies it. A concrete channel such
 // as the WhatsApp adapter satisfies this structurally, so the gateway — which
@@ -86,6 +93,7 @@ type Server struct {
 	store     credentials.Store
 	upstreams map[string]credentials.Upstream // by tool name, tenant-agnostic (dev seed)
 	resolver  UpstreamResolver                // tenant-scoped; consulted first
+	responses ResponseInspector
 	approvals ApprovalResolver
 	inbound   map[string]InboundChannel // channel name -> inbound handler
 	validate  func(*http.Request) bool
@@ -113,11 +121,14 @@ type Options struct {
 	Store            credentials.Store
 	Upstreams        map[string]credentials.Upstream // tenant-agnostic; single-tenant/dev use only
 	UpstreamResolver UpstreamResolver                // tenant-scoped; preferred
-	Approvals        ApprovalResolver
-	Inbound          map[string]InboundChannel
-	InboundValidator func(*http.Request) bool
-	Logger           *slog.Logger
-	Now              func() time.Time
+	// ResponseInspector screens provider responses on /v1/execute. Defaults to
+	// the built-in secret/PII detector; inspection is on unless replaced.
+	ResponseInspector ResponseInspector
+	Approvals         ApprovalResolver
+	Inbound           map[string]InboundChannel
+	InboundValidator  func(*http.Request) bool
+	Logger            *slog.Logger
+	Now               func() time.Time
 }
 
 // New builds a Server.
@@ -135,6 +146,7 @@ func New(o Options) (*Server, error) {
 		store:     o.Store,
 		upstreams: o.Upstreams,
 		resolver:  o.UpstreamResolver,
+		responses: o.ResponseInspector,
 		approvals: o.Approvals,
 		inbound:   o.Inbound,
 		validate:  o.InboundValidator,
@@ -148,6 +160,9 @@ func New(o Options) (*Server, error) {
 	}
 	if s.nowFn == nil {
 		s.nowFn = time.Now
+	}
+	if s.responses == nil {
+		s.responses = inspect.New()
 	}
 	return s, nil
 }

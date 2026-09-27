@@ -1,6 +1,7 @@
 package persistence_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -230,7 +231,7 @@ func TestDurableSecretStoreDoesNotBypassBroker(t *testing.T) {
 		t.Fatal(err)
 	}
 	broker := credentials.EnforcingBroker{Store: ss}
-	if _, err := broker.Issue(nil, denyDecision(), 0); err == nil {
+	if _, err := broker.Issue(context.TODO(), denyDecision(), 0); err == nil {
 		t.Error("broker issued a capability for a denied decision from a durable store")
 	}
 }

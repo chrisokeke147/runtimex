@@ -53,7 +53,8 @@ var builtinPatterns = []pattern{
 	{ClassPrivateKey, regexp.MustCompile(`-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----`)},
 
 	// RuntimeX's own key format, so a leaked RuntimeX key is caught too.
-	{ClassCredential, regexp.MustCompile(`\brtx_(?:live|test)_[0-9A-Za-z]{16,}\b`)},
+	// rtx_dp_/rtx_cp_ are the keys `runtimex admin key create` mints.
+	{ClassCredential, regexp.MustCompile(`\brtx_(?:dp|cp|live|test)_[0-9A-Za-z]{16,}\b`)},
 
 	// Email.
 	{ClassEmail, regexp.MustCompile(`\b[0-9A-Za-z._%+\-]+@[0-9A-Za-z.\-]+\.[A-Za-z]{2,}\b`)},
@@ -146,6 +147,20 @@ func (d *Detector) Classifications(p actioncontract.Parameters) []string {
 	for _, f := range findings {
 		set[f.Class] = struct{}{}
 	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// ScanText returns the distinct classifications found anywhere in free text,
+// such as a downstream response body that may or may not be JSON. Like the
+// rest of the detector it reports classes only, never what matched.
+func (d *Detector) ScanText(s string) []string {
+	set := map[string]struct{}{}
+	d.scan("", s, func(class, _ string) { set[class] = struct{}{} })
 	out := make([]string, 0, len(set))
 	for c := range set {
 		out = append(out, c)

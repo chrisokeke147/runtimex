@@ -3,10 +3,12 @@ package gateway
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
+	"github.com/runtimex/runtimex/internal/enforcement/inspect"
 )
 
 // executeResponse is what a successful enforced call returns.
@@ -21,6 +23,14 @@ type executeResponse struct {
 	Brokered       bool   `json:"brokered"`
 	UpstreamStatus int    `json:"upstream_status,omitempty"`
 	UpstreamBody   string `json:"upstream_body,omitempty"`
+
+	// ResponseWithheld is true when the provider's response contained material
+	// the agent must not receive (a secret or a card number). The action still
+	// executed — Executed says so — only its response body is held back.
+	ResponseWithheld bool `json:"response_withheld,omitempty"`
+	// ResponseClassifications names what was found in the response, e.g.
+	// "secret.api_key" or "pii.email". Never the content itself.
+	ResponseClassifications []string `json:"response_classifications,omitempty"`
 
 	Tool           string `json:"tool"`
 	Operation      string `json:"operation"`
@@ -122,25 +132,51 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Screen the provider's response before it reaches the agent. The agent's
+	// context is exactly where injected instructions and exfiltration meet, so
+	// a credential or card number a provider returns must not land there.
+	body := string(res.Body)
+	classes := s.responses.ScanText(body)
+	withheld := mustWithhold(classes)
+	if withheld {
+		body = ""
+	}
+
 	s.log.Info("execution",
 		"decision_id", d.ID, "tenant", string(d.Tenant),
 		"action", d.Qualified(), "verdict", string(d.Verdict),
 		"brokered", cap.Brokered, "upstream_status", res.Status,
+		"response_withheld", withheld, "response_classes", classes,
 		"sequence", out.Record.Sequence)
 
 	writeJSON(w, http.StatusOK, executeResponse{
-		DecisionID:       d.ID,
-		Verdict:          string(d.Verdict),
-		Executed:         true,
-		Brokered:         cap.Brokered,
-		UpstreamStatus:   res.Status,
-		UpstreamBody:     string(res.Body),
-		Tool:             d.ToolName,
-		Operation:        d.Operation,
-		ParametersHash:   d.ParametersHash,
-		EvidenceSequence: out.Record.Sequence,
-		EvidenceHash:     out.Record.Hash,
+		DecisionID:              d.ID,
+		Verdict:                 string(d.Verdict),
+		Executed:                true,
+		Brokered:                cap.Brokered,
+		UpstreamStatus:          res.Status,
+		UpstreamBody:            body,
+		ResponseWithheld:        withheld,
+		ResponseClassifications: classes,
+		Tool:                    d.ToolName,
+		Operation:               d.Operation,
+		ParametersHash:          d.ParametersHash,
+		EvidenceSequence:        out.Record.Sequence,
+		EvidenceHash:            out.Record.Hash,
 	})
+}
+
+// mustWithhold reports whether a response carrying these classifications must
+// not be shown to the agent: any secret, or a payment card number. Other PII
+// (an email address in a customer record) is routine in legitimate responses,
+// so it is flagged rather than withheld.
+func mustWithhold(classes []string) bool {
+	for _, c := range classes {
+		if strings.HasPrefix(c, "secret.") || c == inspect.ClassCard {
+			return true
+		}
+	}
+	return false
 }
 
 // applyObligations enforces the obligations attached to a permitting decision,

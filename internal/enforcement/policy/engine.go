@@ -122,7 +122,7 @@ func (e *Engine) Evaluate(in Input) (Result, error) {
 		Context:   in.cedarContext(),
 	}
 
-	_, diag := e.policySet.IsAuthorized(types.EntityMap{}, req)
+	_, diag := cedar.Authorize(e.policySet, types.EntityMap{}, req)
 
 	// An evaluation error means the policy did not get to decide. Treating it
 	// as a non-match would silently drop a control, so it is surfaced and the

@@ -212,6 +212,13 @@ class Execution:
     upstream_status: int = 0
     upstream_body: str = ""
 
+    # True when the provider's response contained a secret or card number and
+    # RuntimeX held the body back from the agent. The action still executed —
+    # do not retry it. ``response_classifications`` names what was found
+    # (e.g. "secret.api_key", "pii.email"), never the content.
+    response_withheld: bool = False
+    response_classifications: Sequence[str] = ()
+
     tool: str = ""
     operation: str = ""
     parameters_hash: str = ""
@@ -231,6 +238,8 @@ class Execution:
             brokered=bool(d.get("brokered", False)),
             upstream_status=int(d.get("upstream_status", 0) or 0),
             upstream_body=d.get("upstream_body", ""),
+            response_withheld=bool(d.get("response_withheld", False)),
+            response_classifications=tuple(d.get("response_classifications", ()) or ()),
             tool=d.get("tool", ""),
             operation=d.get("operation", ""),
             parameters_hash=d.get("parameters_hash", ""),

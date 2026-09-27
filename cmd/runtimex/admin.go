@@ -367,7 +367,7 @@ func adminSecret(args []string, in io.Reader, out io.Writer) error {
 	// secret that has been displayed has been disclosed.
 	if f, ok := in.(*os.File); ok {
 		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
-			return errors.New("admin: pipe the secret on stdin, e.g. printf '%s' \"$SECRET\" | runtimex admin secret enroll ...")
+			return errors.New("admin: refusing to read a secret from an interactive terminal (typed input echoes); pipe it on stdin instead")
 		}
 	}
 	secret, err := bufio.NewReader(io.LimitReader(in, 64*1024)).ReadString('\n')

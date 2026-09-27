@@ -6,7 +6,8 @@ useDefault = true
 [[rules]]
 id = "runtimex-api-key"
 description = "RuntimeX API key"
-regex = '''rtx_(live|test)_[A-Za-z0-9]{32,}'''
+# rtx_dp_/rtx_cp_ are the keys `runtimex admin key create` mints.
+regex = '''rtx_(dp|cp|live|test)_[A-Za-z0-9]{32,}'''
 tags = ["runtimex", "key"]
 
 [allowlist]

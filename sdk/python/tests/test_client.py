@@ -273,3 +273,25 @@ def test_base_url_trailing_slash_normalized():
         tool="t", parameters={}
     )
     assert op.last.url == "http://localhost:8080/v1/decide"
+
+
+def test_execute_surfaces_withheld_response():
+    op = FakeOpener()
+    op.queue_json(
+        200,
+        {
+            "decision_id": "dec_w",
+            "verdict": "ALLOW",
+            "executed": True,
+            "brokered": True,
+            "upstream_status": 200,
+            "response_withheld": True,
+            "response_classifications": ["secret.api_key"],
+        },
+    )
+    r = _client(op).execute(tool="wallet", parameters={})
+    # The action happened; only its response was held back.
+    assert r.executed
+    assert r.response_withheld
+    assert r.response_classifications == ("secret.api_key",)
+    assert r.upstream_body == ""

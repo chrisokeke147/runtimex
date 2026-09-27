@@ -138,6 +138,15 @@ export interface Execution {
   upstreamStatus: number;
   upstreamBody: string;
 
+  /**
+   * True when the provider's response contained a secret or card number and
+   * RuntimeX held the body back from the agent. The action still executed —
+   * do not retry it.
+   */
+  responseWithheld: boolean;
+  /** What was found in the response (e.g. "secret.api_key"), never the content. */
+  responseClassifications: readonly string[];
+
   tool: string;
   operation: string;
   parametersHash: string;
@@ -216,6 +225,10 @@ export function parseExecution(d: Wire): Execution {
     brokered: bool(d.brokered),
     upstreamStatus: num(d.upstream_status),
     upstreamBody: str(d.upstream_body),
+    responseWithheld: bool(d.response_withheld),
+    responseClassifications: Array.isArray(d.response_classifications)
+      ? d.response_classifications.map(str)
+      : [],
     tool: str(d.tool),
     operation: str(d.operation),
     parametersHash: str(d.parameters_hash),
