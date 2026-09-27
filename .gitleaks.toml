@@ -16,4 +16,6 @@ paths = [
   '''corpus/.*''',
   '''.*/testdata/.*''',
   '''internal/enforcement/inspect/.*_test\.go''',
+  # AWS's published SigV4 documentation example credentials (not real keys).
+  '''internal/adapters/s3anchor/sigv4_test\.go''',
 ]

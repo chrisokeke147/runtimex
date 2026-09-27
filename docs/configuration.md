@@ -159,8 +159,37 @@ runtimex anchor -evidence runtimex-evidence.log -anchors anchors.log \
 runtimex verify -evidence runtimex-evidence.log -anchors anchors.log -anchor-key anchor.pub
 ```
 
-Ship `anchors.log` somewhere the RuntimeX host cannot rewrite (S3 Object Lock,
-a counterparty). A built-in WORM sink is not implemented yet.
+### Write-once copies in S3 (strongly recommended)
+
+A local `anchors.log` can be deleted by whoever controls the host. Add S3 Object
+Lock so every anchor also lands where nobody can alter or delete it:
+
+```bash
+export AWS_ACCESS_KEY_ID=...  AWS_SECRET_ACCESS_KEY=...   # AWS_SESSION_TOKEN for STS
+runtimex anchor -evidence runtimex-evidence.log -anchors anchors.log \
+  -anchor-key anchor.priv -key-id prod-2026 \
+  -s3-bucket your-evidence-bucket -s3-region eu-west-1 \
+  -s3-prefix runtimex/prod/ -s3-retain-days 2555           # e.g. 7 years
+```
+
+What you set up once, as the bucket owner:
+
+- Create the bucket **with Object Lock enabled** (it cannot be added later).
+- Give RuntimeX's credentials only `s3:PutObject` and `s3:PutObjectRetention` on
+  `arn:aws:s3:::your-evidence-bucket/runtimex/prod/*` — no read, no delete.
+- `-s3-mode COMPLIANCE` (default) means nobody, including the root account, can
+  shorten retention. `GOVERNANCE` allows privileged bypass; prefer COMPLIANCE for
+  evidence.
+
+If the upload fails, the command fails and writes no local anchor, so you are
+never left believing you have a locked copy when you do not. S3-compatible stores
+(e.g. MinIO with object locking) work via `-s3-endpoint https://…`.
+
+To audit: download the objects, concatenate them into one file, and run
+`runtimex verify -evidence … -anchors <that file> -anchor-key anchor.pub`.
+
+This path is verified against AWS's published SigV4 test vectors and a fake S3,
+but not yet against a live bucket — do one test run into your bucket first.
 
 ## 5. The deployment mistake to avoid
 

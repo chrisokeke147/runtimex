@@ -164,14 +164,31 @@ against the real public key.
 A verifier that supplies a key rejects an unsigned anchor rather than silently
 accepting it, so downgrade-to-unsigned is not a bypass.
 
+## Write-once anchors (S3 Object Lock)
+
+Signing stops an attacker **forging** an anchor, but a local anchor file could
+still be **deleted**. `runtimex anchor -s3-bucket …` also writes each batch of
+anchors to S3 as one object under Object Lock (COMPLIANCE by default): for the
+retention period nobody — not an attacker on the RuntimeX host, not the bucket's
+administrators — can alter or delete it. Each upload sets an explicit
+retain-until date, a SHA-256 checksum, and `If-None-Match: *`, so it never
+overwrites. Objects use the anchor-file format, so an auditor can download them
+and run `runtimex verify -anchors` directly.
+
+The layers now stack: the hash chain detects alteration, anchors detect a
+consistent rewrite, signatures prevent forged anchors, and Object Lock prevents
+deleted ones.
+
+S3 requests are signed with a standard-library SigV4 implementation (no AWS SDK)
+that is checked against AWS's published test vectors; the upload path is tested
+against a fake S3 that re-verifies every signature from the declared signed
+headers. It has not yet been exercised against a live bucket in CI.
+
 ## What this does not yet do
 
 - No signature over individual records. Anchors are signed; the per-record chain
   still proves internal consistency and continuity, not per-record authorship.
   Anchor signatures cover the records transitively via the head and Merkle root.
-- No WORM storage built in. The log and anchor file are ordinary files; pointing
-  the anchor sink at S3 Object Lock is a deployment step, not yet a code path.
-
-Stated plainly because a signed-anchored chain is strong, but a built-in
-WORM-backed sink is stronger still, and the difference is exactly what an auditor
-will ask about.
+- The evidence log itself is an ordinary file; only the anchors are WORM. A
+  deleted log is detectable (the locked anchors no longer match anything) but not
+  recoverable — back the log up separately.

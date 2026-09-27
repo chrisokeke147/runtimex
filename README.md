@@ -88,6 +88,7 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Approver number from the identity directory (not caller-supplied) | ✅ subject `Contact`, E.164-validated |
 | External evidence anchoring (Merkle roots) | ✅ `runtimex anchor` / `verify -anchors` |
 | Signed anchors (Ed25519, control-plane key) | ✅ `runtimex keygen` / `anchor -anchor-key` / `verify -anchor-key` |
+| Write-once anchors (S3 Object Lock, stdlib SigV4) | ✅ `runtimex anchor -s3-bucket` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
 | Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
 | Real HTTP execution for enrolled tools, routed per tenant | ✅ `admin upstream set` |
