@@ -170,6 +170,26 @@ ON CONFLICT(tenant, id) DO UPDATE SET
 	return nil
 }
 
+func (b *IdentityBackend) SubjectsWithRole(tenant principal.TenantID, role string) ([]identity.Subject, error) {
+	rows, err := b.db.Query(`SELECT id, type, role, contact FROM subjects
+WHERE tenant = ? AND role = ? ORDER BY id`, string(tenant), role)
+	if err != nil {
+		return nil, fmt.Errorf("persistence: cannot list role members: %w", err)
+	}
+	defer rows.Close()
+	var out []identity.Subject
+	for rows.Next() {
+		var s identity.Subject
+		var id string
+		if err := rows.Scan(&id, &s.Type, &s.Role, &s.Contact); err != nil {
+			return nil, err
+		}
+		s.ID = principal.SubjectID(id)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
 func (b *IdentityBackend) GetSubject(tenant principal.TenantID, id principal.SubjectID) (identity.Subject, bool, error) {
 	var typ, role, contact string
 	err := b.db.QueryRow(`SELECT type, role, contact FROM subjects WHERE tenant = ? AND id = ?`,

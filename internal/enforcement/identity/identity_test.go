@@ -67,3 +67,46 @@ func containsDigits(s, sub string) bool {
 	}
 	return false
 }
+
+func TestRoleContactsExcludesRequesterAndIsTenantScoped(t *testing.T) {
+	d := identity.NewDirectory()
+	add := func(ten principal.TenantID, id, role, contact string) {
+		t.Helper()
+		if err := d.AddSubject(ten, identity.Subject{ID: principal.SubjectID(id), Type: "user", Role: role, Contact: contact}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("ten_a", "fin_2", "finance", "+12025550102")
+	add("ten_a", "fin_1", "finance", "+12025550101")
+	add("ten_a", "fin_nocontact", "finance", "")
+	add("ten_a", "drv_1", "driver", "+12025550199")
+	add("ten_b", "fin_x", "finance", "+12025550177")
+
+	got := d.RoleContacts("ten_a", "finance", "")
+	if len(got) != 2 || got[0] != "+12025550101" || got[1] != "+12025550102" {
+		t.Fatalf("roster = %v, want both finance members in id order", got)
+	}
+	// Separation of duties: fin_1 requesting cannot be on its own roster.
+	if got := d.RoleContacts("ten_a", "finance", "fin_1"); len(got) != 1 || got[0] != "+12025550102" {
+		t.Fatalf("requester not excluded: %v", got)
+	}
+	if got := d.RoleContacts("ten_a", "nobody", ""); len(got) != 0 {
+		t.Fatalf("empty role resolved to %v", got)
+	}
+	for _, n := range d.RoleContacts("ten_a", "finance", "") {
+		if n == "+12025550177" {
+			t.Fatal("another tenant's member is on the roster")
+		}
+	}
+}
+
+func TestRoleContactsIsCapped(t *testing.T) {
+	d := identity.NewDirectory()
+	for i := 0; i < identity.MaxRoster+5; i++ {
+		id := principal.SubjectID("m" + string(rune('a'+i)))
+		_ = d.AddSubject("ten_a", identity.Subject{ID: id, Type: "user", Role: "ops", Contact: "+120255501" + string(rune('0'+i%10)) + string(rune('0'+i/10))})
+	}
+	if got := d.RoleContacts("ten_a", "ops", ""); len(got) != identity.MaxRoster {
+		t.Fatalf("roster of %d, want capped at %d", len(got), identity.MaxRoster)
+	}
+}

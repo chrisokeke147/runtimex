@@ -2,6 +2,7 @@ package decision
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -68,6 +69,30 @@ type ApprovalRequirement struct {
 }
 
 // Validate reports whether the approval requirement is usable.
+// Approver selectors. A selector names who may approve, never how to reach
+// them: contacts are resolved server-side by the approval channel.
+const (
+	// ApproverSelf: the subject the action is for confirms it themselves.
+	ApproverSelf = "subject:self"
+	// ApproverRolePrefix: "role:<name>" — any member of the tenant's role, never
+	// the requester themselves (separation of duties).
+	ApproverRolePrefix = "role:"
+)
+
+var roleName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+
+// ValidApproverSelector reports whether s is a selector RuntimeX can resolve.
+// Rejecting anything else at policy load means a typo ("role finance",
+// "subject:me") fails loudly instead of compiling into an approval nobody can
+// ever grant.
+func ValidApproverSelector(s string) bool {
+	if s == ApproverSelf {
+		return true
+	}
+	name, ok := strings.CutPrefix(s, ApproverRolePrefix)
+	return ok && roleName.MatchString(name)
+}
+
 func (a ApprovalRequirement) Validate() error {
 	if len(a.Approvers) == 0 {
 		return fmt.Errorf("decision: approval requires at least one approver selector")
@@ -75,6 +100,9 @@ func (a ApprovalRequirement) Validate() error {
 	for i, s := range a.Approvers {
 		if strings.TrimSpace(s) == "" {
 			return fmt.Errorf("decision: approver selector [%d] is empty", i)
+		}
+		if !ValidApproverSelector(s) {
+			return fmt.Errorf("decision: approver selector %q is not %q or %q", s, ApproverSelf, ApproverRolePrefix+"<name>")
 		}
 	}
 	if strings.TrimSpace(a.Channel) == "" {

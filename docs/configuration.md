@@ -168,7 +168,27 @@ After `admin secret enroll`, **remove that credential from every agent**. An
 agent that still holds a downstream key can call the provider directly and
 RuntimeX becomes advisory for that tool. RuntimeX cannot detect this for you.
 
-## Not yet available
+## 6. Who approves: `subject:self` and `role:<name>`
 
-- Role-based approvers (`role:finance`) resolve only through the development
-  number map; only `subject:self` resolves from the directory.
+A policy's `approval.approvers` names **who** may approve, never a phone
+number — numbers come only from the directory.
+
+```yaml
+approval:
+  approvers: ["role:finance"]      # or ["subject:self"], or both
+  channel: whatsapp
+  timeout: 300s
+  on_timeout: deny
+```
+
+- `subject:self` — the subject the action is for confirms it on their own
+  registered number.
+- `role:finance` — every member of the tenant's `finance` role (up to 10, in id
+  order) receives **their own** one-time code, valid only when replied from
+  their own number. The first valid reply approves; later replies do nothing.
+- **Separation of duties:** the requester is never on their own roster — neither
+  by subject id nor by a phone number they share with a role member.
+- Register approvers like any subject:
+  `runtimex admin subject set -db rtx.db -tenant ten_acme -id fin_ada -type user -role finance -contact +2348012345678`
+- Any other selector (e.g. `role finance`, `subject:me`) is rejected when the
+  policy loads, rather than compiling into an approval nobody can grant.

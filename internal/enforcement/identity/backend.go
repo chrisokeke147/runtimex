@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"sort"
+	"strings"
 	"sync"
 
 	"github.com/runtimex/runtimex/internal/core/principal"
@@ -18,6 +20,10 @@ type Backend interface {
 
 	PutSubject(tenant principal.TenantID, s Subject) error
 	GetSubject(tenant principal.TenantID, id principal.SubjectID) (Subject, bool, error)
+
+	// SubjectsWithRole lists a tenant's subjects holding role, ordered by id so
+	// that any roster built from it is deterministic.
+	SubjectsWithRole(tenant principal.TenantID, role string) ([]Subject, error)
 }
 
 // memoryBackend keeps the directory in maps, lost on restart.
@@ -65,4 +71,18 @@ func (b *memoryBackend) GetSubject(tenant principal.TenantID, id principal.Subje
 	defer b.mu.RUnlock()
 	s, ok := b.subjects[subjectKey(tenant, id)]
 	return s, ok, nil
+}
+
+func (b *memoryBackend) SubjectsWithRole(tenant principal.TenantID, role string) ([]Subject, error) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	prefix := string(tenant) + "\x00"
+	var out []Subject
+	for k, s := range b.subjects {
+		if strings.HasPrefix(k, prefix) && s.Role == role {
+			out = append(out, s)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }

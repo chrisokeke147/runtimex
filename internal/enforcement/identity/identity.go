@@ -151,6 +151,40 @@ func (d *Directory) Contact(tenant principal.TenantID, id principal.SubjectID) (
 	return strings.TrimSpace(s.Contact), true
 }
 
+// MaxRoster bounds how many members of a role an approval is sent to, so a
+// broadly held role cannot turn one decision into a message storm.
+const MaxRoster = 10
+
+// RoleContacts returns the contacts of a tenant's subjects holding role,
+// excluding the subject `exclude` — the one the action is for — so nobody
+// approves their own request through a role they happen to hold (separation of
+// duties). Members without a contact are skipped. The result is ordered by
+// subject id and capped at MaxRoster.
+//
+// It fails closed: an empty role, a storage error, or a roster with no
+// reachable member returns nothing, so no code is sent and the approval can
+// never be granted.
+func (d *Directory) RoleContacts(tenant principal.TenantID, role string, exclude principal.SubjectID) []string {
+	if tenant == "" || strings.TrimSpace(role) == "" {
+		return nil
+	}
+	members, err := d.backend.SubjectsWithRole(tenant, role)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, m := range members {
+		if m.ID == exclude || strings.TrimSpace(m.Contact) == "" {
+			continue
+		}
+		out = append(out, strings.TrimSpace(m.Contact))
+		if len(out) == MaxRoster {
+			break
+		}
+	}
+	return out
+}
+
 // Authenticate resolves a raw API key to its registered credential.
 //
 // Lookup is by digest, and the digest is then re-compared in constant time.

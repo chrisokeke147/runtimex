@@ -38,10 +38,12 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/runtimex/runtimex/internal/core/decision"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/enforcement/approvals"
 )
@@ -80,13 +82,44 @@ type NumberResolver interface {
 
 // ApproverSelf is the approver selector meaning "the subject the action is for
 // confirms it themselves" — the out-of-band self-confirmation pattern.
-const ApproverSelf = "subject:self"
+const ApproverSelf = decision.ApproverSelf
 
-// ContactDirectory is the one read the adapter needs from the identity
-// directory. identity.Directory satisfies it structurally, so this adapter never
+// RolePrefix marks a role approver selector: "role:finance" means any member
+// of the tenant's finance role may approve.
+const RolePrefix = decision.ApproverRolePrefix
+
+// MaxRecipients bounds how many people one approval request is sent to.
+const MaxRecipients = 10
+
+// ContactDirectory is the read side of the identity directory the adapter
+// needs. identity.Directory satisfies it structurally, so this adapter never
 // imports the directory's storage or its types.
 type ContactDirectory interface {
 	Contact(tenant principal.TenantID, id principal.SubjectID) (string, bool)
+	// RoleContacts lists the contacts of a role's members, excluding the
+	// subject the action is for.
+	RoleContacts(tenant principal.TenantID, role string, exclude principal.SubjectID) []string
+}
+
+// RosterResolver is a NumberResolver that can name several approvers for one
+// selector (a role). A resolver that only implements NumberResolver yields at
+// most one number per selector.
+type RosterResolver interface {
+	Numbers(tenant principal.TenantID, subject principal.SubjectID, approver string) []string
+}
+
+// numbersOf asks a resolver for every number an approver selector names.
+func numbersOf(r NumberResolver, tenant principal.TenantID, subject principal.SubjectID, approver string) []string {
+	if r == nil {
+		return nil
+	}
+	if rr, ok := r.(RosterResolver); ok {
+		return rr.Numbers(tenant, subject, approver)
+	}
+	if n, ok := r.Number(tenant, subject, approver); ok {
+		return []string{n}
+	}
+	return nil
 }
 
 // DirectoryNumbers resolves "subject:self" to the contact the identity
@@ -107,6 +140,41 @@ func (d DirectoryNumbers) Number(tenant principal.TenantID, subject principal.Su
 	return d.Dir.Contact(tenant, subject)
 }
 
+// Numbers resolves "subject:self" to the subject's own contact and
+// "role:<name>" to the contacts of that role's members.
+//
+// Separation of duties: a role roster never includes the subject the action is
+// for — excluded both by subject id (in the directory) and by number here, so a
+// requester whose phone is also registered to a role member still cannot
+// receive a code to approve their own request.
+func (d DirectoryNumbers) Numbers(tenant principal.TenantID, subject principal.SubjectID, approver string) []string {
+	if d.Dir == nil {
+		return nil
+	}
+	if approver == ApproverSelf {
+		if n, ok := d.Number(tenant, subject, approver); ok {
+			return []string{n}
+		}
+		return nil
+	}
+	role, ok := strings.CutPrefix(approver, RolePrefix)
+	if !ok || strings.TrimSpace(role) == "" {
+		return nil
+	}
+	own := ""
+	if subject != "" {
+		own, _ = d.Dir.Contact(tenant, subject)
+	}
+	var out []string
+	for _, n := range d.Dir.RoleContacts(tenant, role, subject) {
+		if own != "" && n == own {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // Chain tries resolvers in order and returns the first answer. It lets a
 // deployment put the authoritative directory first and a development fallback
 // after it, without either knowing about the other.
@@ -122,6 +190,16 @@ func (c Chain) Number(tenant principal.TenantID, subject principal.SubjectID, ap
 		}
 	}
 	return "", false
+}
+
+// Numbers returns the first non-empty roster any resolver in the chain gives.
+func (c Chain) Numbers(tenant principal.TenantID, subject principal.SubjectID, approver string) []string {
+	for _, r := range c {
+		if ns := numbersOf(r, tenant, subject, approver); len(ns) > 0 {
+			return ns
+		}
+	}
+	return nil
 }
 
 // e164 is the E.164 shape: a plus, a non-zero leading digit, 7-15 digits in
@@ -245,53 +323,98 @@ func (c *Channel) mac(requestID, code string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Deliver generates a code, stores its MAC, and sends it to the subject.
+// codeSep joins a request id and a recipient index into a per-recipient code
+// id. Request ids never contain it (Deliver refuses one that does).
+const codeSep = "#"
+
+// Deliver sends each approver their own one-time code.
+//
+// With a single approver the code is keyed by the request id. With several (a
+// role roster) each recipient gets a distinct code keyed by request id and
+// position, so a code sent to one approver verifies only when it comes back from
+// that approver's number. The first valid reply resolves the request; the
+// Manager then has nothing pending, so later replies record nothing.
 func (c *Channel) Deliver(ctx context.Context, r approvals.Request) error {
-	number, ok := c.resolve(r)
-	if !ok {
+	if strings.Contains(r.ID, codeSep) {
+		return fmt.Errorf("whatsapp: request id %q contains a reserved character", r.ID)
+	}
+	numbers := c.resolveAll(r)
+	if len(numbers) == 0 {
 		return fmt.Errorf("whatsapp: no number registered for the approver of request %s", r.ID)
 	}
-	if !ValidNumber(number) {
-		// Do not echo the value: it came from configuration and may be personal
-		// data, and the request id is enough to find the entry.
-		return fmt.Errorf("whatsapp: the number registered for request %s is not a valid E.164 number", r.ID)
+	// Validate every recipient before sending to any, so a misconfigured entry
+	// fails the whole request rather than half-delivering it.
+	for _, n := range numbers {
+		if !ValidNumber(n) {
+			// Do not echo the value: it came from configuration and may be
+			// personal data, and the request id is enough to find the entry.
+			return fmt.Errorf("whatsapp: a number registered for request %s is not a valid E.164 number", r.ID)
+		}
 	}
 
+	delivered := 0
+	var lastErr error
+	for i, number := range numbers {
+		codeID := r.ID
+		if len(numbers) > 1 {
+			codeID = r.ID + codeSep + strconv.Itoa(i)
+		}
+		if err := c.deliverOne(ctx, r, codeID, number); err != nil {
+			lastErr = err
+			continue
+		}
+		delivered++
+	}
+	if delivered == 0 {
+		return lastErr
+	}
+	return nil
+}
+
+func (c *Channel) deliverOne(ctx context.Context, r approvals.Request, codeID, number string) error {
 	code, err := generateCode()
 	if err != nil {
 		return err
 	}
-	mac, err := c.mac(r.ID, code)
+	mac, err := c.mac(codeID, code)
 	if err != nil {
 		return err
 	}
-	// Store before sending: a code that reached the subject but was never
+	// Store before sending: a code that reached the approver but was never
 	// recorded could never be verified.
-	if err := c.codes.Put(r.ID, mac, number, r.ExpiresAt); err != nil {
+	if err := c.codes.Put(codeID, mac, number, r.ExpiresAt); err != nil {
 		return fmt.Errorf("whatsapp: cannot record the code for request %s: %w", r.ID, err)
 	}
-
 	body := fmt.Sprintf("RuntimeX approval required: %s\nReply with code %s to approve. It expires shortly. If you did not request this, ignore this message.",
 		r.Summary, code)
 	if err := c.transport.Send(ctx, number, body); err != nil {
-		_, _ = c.codes.Consume(r.ID) // nothing was delivered; do not leave a live code
+		_, _ = c.codes.Consume(codeID) // nothing was delivered; do not leave a live code
 		return err
 	}
 	return nil
 }
 
-// resolve finds the number for the request's first resolvable approver.
+// resolveAll collects every recipient the request's approver selectors name,
+// in order, without duplicates, capped at MaxRecipients.
 //
-// "subject:self" is the common TRY case: the code goes to the subject's own
-// registered number. Other approver selectors (a named role) resolve through the
-// same NumberResolver.
-func (c *Channel) resolve(r approvals.Request) (string, bool) {
+// "subject:self" resolves to the subject's own registered number; "role:<name>"
+// to that role's members (never including the requester).
+func (c *Channel) resolveAll(r approvals.Request) []string {
+	seen := map[string]bool{}
+	var out []string
 	for _, a := range r.Approvers {
-		if n, ok := c.numbers.Number(r.Tenant, r.Subject, a); ok {
-			return n, true
+		for _, n := range numbersOf(c.numbers, r.Tenant, r.Subject, a) {
+			if n == "" || seen[n] {
+				continue
+			}
+			seen[n] = true
+			out = append(out, n)
+			if len(out) == MaxRecipients {
+				return out
+			}
 		}
 	}
-	return "", false
+	return out
 }
 
 // Verify checks a code a subject replied with and returns an approvals.Decision.
@@ -348,11 +471,14 @@ func extractCode(body string) string {
 func (c *Channel) VerifyInbound(fromNumber, code string) (requestID string, d approvals.Decision, matched bool) {
 	fromNumber = strings.TrimPrefix(fromNumber, "whatsapp:")
 
-	id, ok, err := c.codes.RequestFor(fromNumber)
+	codeID, ok, err := c.codes.RequestFor(fromNumber)
 	if err != nil || !ok {
 		return "", approvals.Decision{}, false
 	}
-	return id, c.Verify(id, extractCode(code), fromNumber), true
+	// A per-recipient code id carries the request id before the separator;
+	// the Manager resolves the request, the code check uses the full id.
+	requestID, _, _ = strings.Cut(codeID, codeSep)
+	return requestID, c.Verify(codeID, extractCode(code), fromNumber), true
 }
 
 // MemoryCodeStore is the default, in-process CodeStore.
