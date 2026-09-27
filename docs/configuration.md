@@ -1,0 +1,120 @@
+# Configuration and provisioning
+
+This is the operator's checklist: every key, secret, and setting RuntimeX needs
+from you, where each one goes, and how to create it. RuntimeX never ships with
+production credentials, and none of the values below belong in source control.
+
+> The dev scenario (`serve -seed try-wallet`) uses fixed, printed credentials so
+> nobody mistakes them for real ones. Never use `-seed` in production.
+
+## 1. Secrets and keys you create
+
+| What | Create it with | Where it lives | Required? |
+|---|---|---|---|
+| **Agent API keys** (data plane) | `runtimex admin key create …` — RuntimeX generates it and shows it **once** | Your agent's secret store; RuntimeX keeps only the SHA-256 digest | Yes, one per agent |
+| **Operator keys** (control plane) | `runtimex admin key create … -class control_plane` | Your operators' secret store | Only when control-plane endpoints are used |
+| **Downstream tool secrets** (e.g. the wallet/payment API token) | Issued by that provider | Enrolled into RuntimeX with `admin secret enroll`, then **removed from every agent** | For each tool you want *enforced* rather than advised on |
+| **Approval-code key** `RUNTIMEX_APPROVAL_CODE_KEY` | `openssl rand -hex 32` | Environment of `runtimex serve` | Needed for in-flight approvals to survive a restart |
+| **Anchor signing keypair** | `runtimex keygen -priv anchor.priv -pub anchor.pub` | Private key: control plane / offline only. Public key: every verifier | Recommended for evidence you hand to an auditor |
+| **Twilio credentials** | Twilio console | Environment of `runtimex serve` | Only for WhatsApp approvals |
+
+## 2. `runtimex serve` settings
+
+| Flag / variable | Purpose | Default |
+|---|---|---|
+| `-addr` | Listen address | `127.0.0.1:8080` |
+| `-db FILE` | SQLite file for durable state (keys, subjects, tools, grants, secrets, approvals) | in-memory, lost on restart |
+| `-evidence FILE` | Hash-chained decision evidence log | `runtimex-evidence.log` |
+| `-packs DIR` | Policy packs to load | `policies` |
+| `-redis ADDR` | Shared replay cache across multiple instances | in-process (single instance) |
+| `RUNTIMEX_WHATSAPP_ACCOUNT_SID` | Twilio account SID | unset → no approval dispatch |
+| `RUNTIMEX_WHATSAPP_AUTH_TOKEN` | Twilio auth token | — |
+| `RUNTIMEX_WHATSAPP_FROM` | Sender, e.g. `whatsapp:+14155238886` | — |
+| `RUNTIMEX_WHATSAPP_PUBLIC_URL` | Exact public URL of `/v1/channels/whatsapp/inbound`, so Twilio webhook signatures are validated | unset → signatures not checked (a startup warning says so) |
+| `RUNTIMEX_APPROVAL_CODE_KEY` | Hex, ≥ 32 bytes. Keys approval-code MACs; with `-db`, makes in-flight approvals durable | unset → codes in memory; a malformed value **refuses to start** |
+| `RUNTIMEX_WHATSAPP_NUMBERS` | Development-only fallback number map. Production uses subject contacts (below) | unset |
+
+Twilio webhook URL to configure in the Twilio console:
+`https://<your-host>/v1/channels/whatsapp/inbound` — and set the same value in
+`RUNTIMEX_WHATSAPP_PUBLIC_URL`.
+
+## 3. Provisioning a tenant
+
+All commands write the database `serve -db` reads, through the same validation
+the engine applies.
+
+```bash
+# An agent key — printed once; store it immediately.
+runtimex admin key create -db rtx.db -tenant ten_acme \
+  -agent-name payments-agent -agent-version 1.0.0
+
+# Subjects your application acts for. The role is the only role policies will
+# trust; the contact is where approval codes go (E.164).
+runtimex admin subject set -db rtx.db -tenant ten_acme \
+  -id usr_083 -type user -role driver -contact +2348012345678
+
+# The tool, from a reviewed manifest (format below). Its digest is pinned.
+runtimex admin tool register -db rtx.db -tenant ten_acme -manifest wallet.json
+
+# What the agent may attempt. Policy still decides every individual call.
+runtimex admin grant -db rtx.db -tenant ten_acme \
+  -agent-name payments-agent -tool wallet -ops balance,topup,withdraw
+
+# The downstream secret — piped, never typed or passed as a flag.
+printf '%s' "$WALLET_API_SECRET" | \
+  runtimex admin secret enroll -db rtx.db -tenant ten_acme -tool wallet
+```
+
+Names must line up with your policy packs: a rule matching
+`agent: ["payments-agent"]` only fires for keys created with that `-agent-name`,
+and `tool:`/`operation` in rules must match the manifest.
+
+### Tool manifest format
+
+```json
+{
+  "id": "tl_wallet",
+  "name": "wallet",
+  "source": "https://api.your-rail.example",
+  "description": "Wallet operations.",
+  "operations": [
+    { "name": "balance",  "description": "Read balance.", "sensitivity": "low",      "reversibility": "reversible" },
+    { "name": "topup",    "description": "Add funds.",    "sensitivity": "medium",   "reversibility": "compensable",
+      "compensating_operation": "reverse_topup" },
+    { "name": "withdraw", "description": "Pay out.",      "sensitivity": "critical", "reversibility": "irreversible" }
+  ]
+}
+```
+
+`sensitivity`: `low` · `medium` · `high` · `critical`.
+`reversibility`: `reversible` · `compensable` (must name a
+`compensating_operation`) · `irreversible`. Unknown fields are rejected, so a
+misspelled constraint fails loudly instead of being silently dropped.
+
+## 4. Evidence anchoring (recommended)
+
+```bash
+runtimex keygen -priv anchor.priv -pub anchor.pub          # once; keep anchor.priv off data-plane hosts
+runtimex anchor -evidence runtimex-evidence.log -anchors anchors.log \
+  -anchor-key anchor.priv -key-id prod-2026                # on a schedule
+runtimex verify -evidence runtimex-evidence.log -anchors anchors.log -anchor-key anchor.pub
+```
+
+Ship `anchors.log` somewhere the RuntimeX host cannot rewrite (S3 Object Lock,
+a counterparty). A built-in WORM sink is not implemented yet.
+
+## 5. The deployment mistake to avoid
+
+After `admin secret enroll`, **remove that credential from every agent**. An
+agent that still holds a downstream key can call the provider directly and
+RuntimeX becomes advisory for that tool. RuntimeX cannot detect this for you.
+
+## Not yet available
+
+- **Real HTTP upstreams for `/v1/execute`.** Enrolled secrets are stored, but
+  outside the dev seed there is no adapter that calls your provider, so
+  `/v1/execute` reports that execution is not configured. `/v1/decide` works
+  fully. This is the next increment.
+- Role-based approvers (`role:finance`) resolve only through the development
+  number map; only `subject:self` resolves from the directory.
+- Listing, rotating and revoking keys/subjects through `admin`.

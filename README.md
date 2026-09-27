@@ -90,6 +90,7 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Signed anchors (Ed25519, control-plane key) | ✅ `runtimex keygen` / `anchor -anchor-key` / `verify -anchor-key` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
 | Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
+| Provisioning CLI (`runtimex admin`: keys, subjects, tools, grants, secrets) | ✅ see [configuration](docs/configuration.md) |
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
 | TypeScript SDK (zero-dependency, same surface) | ✅ [`sdk/typescript`](sdk/typescript) |
 | MCP adapter, dashboard, semantic detection | ⬜ |
@@ -135,6 +136,7 @@ vocabulary in the engine; no direct printing from the enforcement path.
 - [Policy engine](docs/policy-engine.md)
 - [Decision evidence](docs/decision-evidence.md)
 - [Developer guide](docs/developer-guide.md)
+- [Configuration and provisioning](docs/configuration.md) — every key and setting you supply
 - [TRY policy pack](docs/try-policy-pack.md)
 
 ## Licence

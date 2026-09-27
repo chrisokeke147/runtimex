@@ -46,6 +46,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return cmdAnchor(args[1:], out)
 	case "keygen":
 		return cmdKeygen(args[1:], out)
+	case "admin":
+		return cmdAdmin(args[1:], os.Stdin, out)
 	case "policy":
 		return cmdPolicy(args[1:], out)
 	case "help", "-h", "--help":
@@ -86,6 +88,7 @@ Commands:
   verify    Independently verify a decision evidence chain
   anchor    Publish external anchors committing to the evidence chain
   keygen    Generate an Ed25519 anchor signing keypair
+  admin     Provision keys, subjects, tools, grants and secrets
   policy    Compile and lint policy packs
   version   Print the build version
 
