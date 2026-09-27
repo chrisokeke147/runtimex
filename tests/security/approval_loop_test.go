@@ -34,7 +34,7 @@ func (c *capturingTransport) lastBody() string {
 // fixedNumbers resolves any approver to one number.
 type fixedNumbers struct{}
 
-func (fixedNumbers) Number(principal.TenantID, string) (string, bool) {
+func (fixedNumbers) Number(principal.TenantID, principal.SubjectID, string) (string, bool) {
 	return "+2348010000000", true
 }
 

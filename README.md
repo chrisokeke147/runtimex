@@ -84,7 +84,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Credential brokering (`/v1/execute`, enforcing broker) | ✅ per enrolled tool — see below |
 | Deterministic secret/PII detection populating `classification` | ✅ |
 | Durable storage (SQLite single-node; Postgres later, same interface) | ✅ `serve -db` |
-| Durable pending approvals (survive a restart) | ✅ with `serve -db` |
+| Durable in-flight approvals (pending request + keyed code survive a restart) | ✅ `serve -db` + `RUNTIMEX_APPROVAL_CODE_KEY` |
+| Approver number from the identity directory (not caller-supplied) | ✅ subject `Contact`, E.164-validated |
 | External evidence anchoring (Merkle roots) | ✅ `runtimex anchor` / `verify -anchors` |
 | Signed anchors (Ed25519, control-plane key) | ✅ `runtimex keygen` / `anchor -anchor-key` / `verify -anchor-key` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |

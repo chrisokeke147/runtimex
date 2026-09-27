@@ -29,6 +29,7 @@ package whatsapp
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -65,12 +66,100 @@ type Transport interface {
 	Send(ctx context.Context, toNumber, body string) error
 }
 
-// NumberResolver maps a subject to the WhatsApp number RuntimeX will send the
+// NumberResolver maps an approver to the WhatsApp number RuntimeX will send the
 // code to. The number lives server-side (in TRY's case, the phone number that
 // anchors identity), never in the request, so an agent cannot redirect the code
 // to itself.
+//
+// subject is the subject the action was requested for, as RuntimeX resolved and
+// vouched for it (empty when unverified or absent); approver is a selector from
+// the policy, such as "subject:self".
 type NumberResolver interface {
-	Number(tenant principal.TenantID, approver string) (string, bool)
+	Number(tenant principal.TenantID, subject principal.SubjectID, approver string) (string, bool)
+}
+
+// ApproverSelf is the approver selector meaning "the subject the action is for
+// confirms it themselves" — the out-of-band self-confirmation pattern.
+const ApproverSelf = "subject:self"
+
+// ContactDirectory is the one read the adapter needs from the identity
+// directory. identity.Directory satisfies it structurally, so this adapter never
+// imports the directory's storage or its types.
+type ContactDirectory interface {
+	Contact(tenant principal.TenantID, id principal.SubjectID) (string, bool)
+}
+
+// DirectoryNumbers resolves "subject:self" to the contact the identity
+// directory holds for that subject. This is the production resolver: the
+// number is the one registered for the subject, so it is authoritative and
+// cannot be influenced by anything in the request.
+//
+// It resolves nothing else. A role-based approver ("role:finance") needs a
+// roster lookup the directory does not yet expose, and guessing would be worse
+// than declining: an unresolved approver means no code is sent, so the approval
+// can never be granted and the action stays blocked.
+type DirectoryNumbers struct{ Dir ContactDirectory }
+
+func (d DirectoryNumbers) Number(tenant principal.TenantID, subject principal.SubjectID, approver string) (string, bool) {
+	if d.Dir == nil || approver != ApproverSelf || subject == "" {
+		return "", false
+	}
+	return d.Dir.Contact(tenant, subject)
+}
+
+// Chain tries resolvers in order and returns the first answer. It lets a
+// deployment put the authoritative directory first and a development fallback
+// after it, without either knowing about the other.
+type Chain []NumberResolver
+
+func (c Chain) Number(tenant principal.TenantID, subject principal.SubjectID, approver string) (string, bool) {
+	for _, r := range c {
+		if r == nil {
+			continue
+		}
+		if n, ok := r.Number(tenant, subject, approver); ok {
+			return n, true
+		}
+	}
+	return "", false
+}
+
+// e164 is the E.164 shape: a plus, a non-zero leading digit, 7-15 digits in
+// total. A resolved value that is not a phone number is refused before any
+// message is sent, so a misconfigured directory entry fails loudly rather than
+// being handed to the provider.
+var e164 = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
+
+// ValidNumber reports whether s is an E.164 phone number.
+func ValidNumber(s string) bool { return e164.MatchString(s) }
+
+// MaxAttempts is how many wrong codes a request tolerates before its code is
+// destroyed. A six-digit code has only 10^6 values; without a limit, anyone able
+// to submit guesses inside the expiry window could simply enumerate them.
+const MaxAttempts = 5
+
+// CodeStore holds the state behind delivered codes: a keyed MAC of each code
+// (never the code), the number it went to, its expiry, a wrong-attempt count,
+// and an index from number to the latest request sent there.
+//
+// It uses only primitive types so a durable implementation (see
+// internal/persistence) satisfies it structurally without importing this
+// adapter. Every method's error is treated as fail-closed by the Channel: a code
+// that cannot be stored is not sent, and one that cannot be read or consumed
+// does not authorize.
+type CodeStore interface {
+	// Put stores a request's code MAC and points number at the request, so a
+	// newer request to the same number supersedes an older one.
+	Put(requestID, mac, number string, expiresAt time.Time) error
+	Get(requestID string) (mac, number string, expiresAt time.Time, ok bool, err error)
+	// RequestFor returns the latest request delivered to number.
+	RequestFor(number string) (requestID string, ok bool, err error)
+	// Fail records a wrong attempt and returns the new count.
+	Fail(requestID string) (attempts int, err error)
+	// Consume deletes the code (and the number index, if it still points to
+	// this request). consumed reports whether THIS call removed it, which is
+	// what makes single use hold under concurrent replies: exactly one wins.
+	Consume(requestID string) (consumed bool, err error)
 }
 
 // Channel is the WhatsApp approval adapter.
@@ -78,16 +167,8 @@ type Channel struct {
 	transport Transport
 	numbers   NumberResolver
 	now       func() time.Time
-
-	mu           sync.Mutex
-	codes        map[string]codeEntry // request id -> hashed code
-	requestByNum map[string]string    // recipient number -> latest pending request id
-}
-
-type codeEntry struct {
-	hash      string
-	expiresAt time.Time
-	number    string
+	codes     CodeStore
+	key       []byte // HMAC key for code MACs
 }
 
 // Option customises a Channel.
@@ -96,19 +177,52 @@ type Option func(*Channel)
 // WithClock overrides the clock, for tests.
 func WithClock(now func() time.Time) Option { return func(c *Channel) { c.now = now } }
 
+// WithCodeStore replaces the in-memory code store, e.g. with a durable one so an
+// approval in flight survives a restart. A durable store is only useful with a
+// stable WithCodeKey: codes MACed under a key that is lost on restart can never
+// verify again (which fails closed, but wastes the durability).
+func WithCodeStore(s CodeStore) Option { return func(c *Channel) { c.codes = s } }
+
+// MinCodeKeyBytes is the shortest code key WithCodeKey accepts.
+const MinCodeKeyBytes = 32
+
+// WithCodeKey sets the secret that keys code MACs. Keys shorter than
+// MinCodeKeyBytes are ignored and the ephemeral default kept. The key never
+// leaves the process: what is stored is HMAC(key, request id, code), which —
+// unlike a plain hash of a six-digit code — cannot be brute-forced from a
+// stolen database without the key.
+func WithCodeKey(key []byte) Option {
+	return func(c *Channel) {
+		if len(key) >= MinCodeKeyBytes {
+			c.key = append([]byte(nil), key...)
+		}
+	}
+}
+
 // New builds a WhatsApp channel. A delivered code expires with its request,
 // whose lifetime the policy's approval timeout set — the adapter does not keep a
 // separate clock.
+//
+// By default codes live in memory under a random per-process key, so they do
+// not survive a restart: an in-flight approval is then denied by omission, the
+// safe direction.
 func New(t Transport, numbers NumberResolver, opts ...Option) *Channel {
 	c := &Channel{
-		transport:    t,
-		numbers:      numbers,
-		now:          time.Now,
-		codes:        map[string]codeEntry{},
-		requestByNum: map[string]string{},
+		transport: t,
+		numbers:   numbers,
+		now:       time.Now,
+		codes:     NewMemoryCodeStore(),
 	}
 	for _, o := range opts {
 		o(c)
+	}
+	if len(c.key) == 0 {
+		c.key = make([]byte, MinCodeKeyBytes)
+		if _, err := rand.Read(c.key); err != nil {
+			// Without a key no code can be MACed; every Deliver will fail
+			// rather than fall back to an unkeyed hash.
+			c.key = nil
+		}
 	}
 	return c
 }
@@ -116,35 +230,51 @@ func New(t Transport, numbers NumberResolver, opts ...Option) *Channel {
 // Name implements approvals.Channel.
 func (c *Channel) Name() string { return ChannelName }
 
-// Deliver generates a code, stores its hash, and sends it to the subject.
+// mac binds a code to its request: a code for one request is worthless for any
+// other, and without the key a stored MAC reveals nothing about the code.
+func (c *Channel) mac(requestID, code string) (string, error) {
+	if len(c.key) == 0 {
+		return "", errors.New("whatsapp: no code key available")
+	}
+	h := hmac.New(sha256.New, c.key)
+	h.Write([]byte("rtx-otp-v1"))
+	h.Write([]byte{0})
+	h.Write([]byte(requestID))
+	h.Write([]byte{0})
+	h.Write([]byte(code))
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// Deliver generates a code, stores its MAC, and sends it to the subject.
 func (c *Channel) Deliver(ctx context.Context, r approvals.Request) error {
 	number, ok := c.resolve(r)
 	if !ok {
 		return fmt.Errorf("whatsapp: no number registered for the approver of request %s", r.ID)
+	}
+	if !ValidNumber(number) {
+		// Do not echo the value: it came from configuration and may be personal
+		// data, and the request id is enough to find the entry.
+		return fmt.Errorf("whatsapp: the number registered for request %s is not a valid E.164 number", r.ID)
 	}
 
 	code, err := generateCode()
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256([]byte(code))
-	c.mu.Lock()
-	c.codes[r.ID] = codeEntry{hash: hex.EncodeToString(sum[:]), expiresAt: r.ExpiresAt, number: number}
-	// Index by number so an inbound reply, which carries only the sender's
-	// number and the code, can be mapped back to its request. A newer request
-	// to the same number supersedes an older one.
-	c.requestByNum[number] = r.ID
-	c.mu.Unlock()
+	mac, err := c.mac(r.ID, code)
+	if err != nil {
+		return err
+	}
+	// Store before sending: a code that reached the subject but was never
+	// recorded could never be verified.
+	if err := c.codes.Put(r.ID, mac, number, r.ExpiresAt); err != nil {
+		return fmt.Errorf("whatsapp: cannot record the code for request %s: %w", r.ID, err)
+	}
 
 	body := fmt.Sprintf("RuntimeX approval required: %s\nReply with code %s to approve. It expires shortly. If you did not request this, ignore this message.",
 		r.Summary, code)
 	if err := c.transport.Send(ctx, number, body); err != nil {
-		c.mu.Lock()
-		delete(c.codes, r.ID) // nothing was delivered; do not leave a live code
-		if c.requestByNum[number] == r.ID {
-			delete(c.requestByNum, number)
-		}
-		c.mu.Unlock()
+		_, _ = c.codes.Consume(r.ID) // nothing was delivered; do not leave a live code
 		return err
 	}
 	return nil
@@ -157,7 +287,7 @@ func (c *Channel) Deliver(ctx context.Context, r approvals.Request) error {
 // same NumberResolver.
 func (c *Channel) resolve(r approvals.Request) (string, bool) {
 	for _, a := range r.Approvers {
-		if n, ok := c.numbers.Number(r.Tenant, a); ok {
+		if n, ok := c.numbers.Number(r.Tenant, r.Subject, a); ok {
 			return n, true
 		}
 	}
@@ -166,44 +296,40 @@ func (c *Channel) resolve(r approvals.Request) (string, bool) {
 
 // Verify checks a code a subject replied with and returns an approvals.Decision.
 //
-// A correct, unexpired, single-use code yields an authorized approval. Anything
-// else — wrong code, expired, unknown request, or reuse — yields an
-// unauthorized response, which the Manager refuses to record. The comparison is
-// constant time so a wrong code leaks nothing through timing, and a used code is
-// consumed so it cannot be replayed.
+// A correct, unexpired code yields an authorized approval exactly once. Anything
+// else — wrong code, expired, unknown request, reuse, a lost race, or a storage
+// failure — yields an unauthorized response, which the Manager refuses to
+// record. The MAC comparison is constant time; MaxAttempts wrong codes destroy
+// the code, so guessing is bounded.
 func (c *Channel) Verify(requestID, code, responder string) approvals.Decision {
-	c.mu.Lock()
-	entry, ok := c.codes[requestID]
-	c.mu.Unlock()
+	deny := approvals.Decision{Approved: true, Responder: responder, Authorized: false}
 
-	if !ok {
-		return approvals.Decision{Approved: true, Responder: responder, Authorized: false}
+	stored, _, expiresAt, ok, err := c.codes.Get(requestID)
+	if err != nil || !ok {
+		return deny
 	}
-	if !c.now().Before(entry.expiresAt) {
-		c.consume(requestID)
-		return approvals.Decision{Approved: true, Responder: responder, Authorized: false}
-	}
-
-	sum := sha256.Sum256([]byte(strings.TrimSpace(code)))
-	got := hex.EncodeToString(sum[:])
-	if subtle.ConstantTimeCompare([]byte(got), []byte(entry.hash)) != 1 {
-		return approvals.Decision{Approved: true, Responder: responder, Authorized: false}
+	if !c.now().Before(expiresAt) {
+		_, _ = c.codes.Consume(requestID)
+		return deny
 	}
 
-	// Correct code: consume it so it cannot be reused, and authorize.
-	c.consume(requestID)
-	return approvals.Decision{Approved: true, Responder: responder, Authorized: true}
-}
-
-func (c *Channel) consume(requestID string) {
-	c.mu.Lock()
-	if e, ok := c.codes[requestID]; ok {
-		if c.requestByNum[e.number] == requestID {
-			delete(c.requestByNum, e.number)
+	got, err := c.mac(requestID, strings.TrimSpace(code))
+	if err != nil {
+		return deny
+	}
+	if subtle.ConstantTimeCompare([]byte(got), []byte(stored)) != 1 {
+		if n, err := c.codes.Fail(requestID); err != nil || n >= MaxAttempts {
+			_, _ = c.codes.Consume(requestID)
 		}
+		return deny
 	}
-	delete(c.codes, requestID)
-	c.mu.Unlock()
+
+	// Correct code: authorize only if this call is the one that consumed it.
+	consumed, err := c.codes.Consume(requestID)
+	if err != nil || !consumed {
+		return deny
+	}
+	return approvals.Decision{Approved: true, Responder: responder, Authorized: true}
 }
 
 // extractCode pulls the OTP out of a free-form reply body.
@@ -216,19 +342,87 @@ func extractCode(body string) string {
 //
 // It returns the request id so the caller can resolve the approval through the
 // Manager, plus the verification decision. matched is false when the number has
-// no pending request at all, so a stray inbound message is a no-op rather than
-// an error. Normalisation strips a leading "whatsapp:" the provider may add.
+// no pending request at all (or it cannot be read), so a stray inbound message
+// is a no-op rather than an error. Normalisation strips a leading "whatsapp:"
+// the provider may add.
 func (c *Channel) VerifyInbound(fromNumber, code string) (requestID string, d approvals.Decision, matched bool) {
 	fromNumber = strings.TrimPrefix(fromNumber, "whatsapp:")
 
-	c.mu.Lock()
-	id, ok := c.requestByNum[fromNumber]
-	c.mu.Unlock()
-	if !ok {
+	id, ok, err := c.codes.RequestFor(fromNumber)
+	if err != nil || !ok {
 		return "", approvals.Decision{}, false
 	}
 	return id, c.Verify(id, extractCode(code), fromNumber), true
 }
+
+// MemoryCodeStore is the default, in-process CodeStore.
+type MemoryCodeStore struct {
+	mu    sync.Mutex
+	codes map[string]memCode
+	byNum map[string]string
+}
+
+type memCode struct {
+	mac       string
+	number    string
+	expiresAt time.Time
+	attempts  int
+}
+
+// NewMemoryCodeStore builds an empty in-memory code store.
+func NewMemoryCodeStore() *MemoryCodeStore {
+	return &MemoryCodeStore{codes: map[string]memCode{}, byNum: map[string]string{}}
+}
+
+func (m *MemoryCodeStore) Put(requestID, mac, number string, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.codes[requestID] = memCode{mac: mac, number: number, expiresAt: expiresAt}
+	m.byNum[number] = requestID
+	return nil
+}
+
+func (m *MemoryCodeStore) Get(requestID string) (string, string, time.Time, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.codes[requestID]
+	return e.mac, e.number, e.expiresAt, ok, nil
+}
+
+func (m *MemoryCodeStore) RequestFor(number string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.byNum[number]
+	return id, ok, nil
+}
+
+func (m *MemoryCodeStore) Fail(requestID string) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.codes[requestID]
+	if !ok {
+		return MaxAttempts, nil
+	}
+	e.attempts++
+	m.codes[requestID] = e
+	return e.attempts, nil
+}
+
+func (m *MemoryCodeStore) Consume(requestID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.codes[requestID]
+	if !ok {
+		return false, nil
+	}
+	if m.byNum[e.number] == requestID {
+		delete(m.byNum, e.number)
+	}
+	delete(m.codes, requestID)
+	return true, nil
+}
+
+var _ CodeStore = (*MemoryCodeStore)(nil)
 
 func generateCode() (string, error) {
 	max := big.NewInt(1)

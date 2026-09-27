@@ -45,7 +45,7 @@ type staticNumbers struct {
 	ok     bool
 }
 
-func (s staticNumbers) Number(principal.TenantID, string) (string, bool) {
+func (s staticNumbers) Number(principal.TenantID, principal.SubjectID, string) (string, bool) {
 	return s.number, s.ok
 }
 
@@ -102,7 +102,7 @@ func TestDeliverFailsWithoutANumber(t *testing.T) {
 // against a request that was never delivered.
 func TestFailedSendLeavesNoLiveCode(t *testing.T) {
 	tr := &recordingTransport{fail: context.DeadlineExceeded}
-	ch := whatsapp.New(tr, staticNumbers{number: "+234", ok: true})
+	ch := whatsapp.New(tr, staticNumbers{number: "+2348010000000", ok: true})
 	_ = ch.Deliver(context.Background(), request("apr_1"))
 
 	// Even the correct-looking flow cannot authorize: no code was stored.
@@ -113,7 +113,7 @@ func TestFailedSendLeavesNoLiveCode(t *testing.T) {
 
 func TestCorrectCodeAuthorizes(t *testing.T) {
 	tr := &recordingTransport{}
-	ch := whatsapp.New(tr, staticNumbers{number: "+234", ok: true})
+	ch := whatsapp.New(tr, staticNumbers{number: "+2348010000000", ok: true})
 	_ = ch.Deliver(context.Background(), request("apr_1"))
 	_, body, _ := tr.snapshot()
 	code := extractCode(t, body)
@@ -126,7 +126,7 @@ func TestCorrectCodeAuthorizes(t *testing.T) {
 
 func TestWrongCodeDoesNotAuthorize(t *testing.T) {
 	tr := &recordingTransport{}
-	ch := whatsapp.New(tr, staticNumbers{number: "+234", ok: true})
+	ch := whatsapp.New(tr, staticNumbers{number: "+2348010000000", ok: true})
 	_ = ch.Deliver(context.Background(), request("apr_1"))
 
 	if d := ch.Verify("apr_1", "999999", "self"); d.Authorized {
@@ -138,7 +138,7 @@ func TestWrongCodeDoesNotAuthorize(t *testing.T) {
 // authorize again.
 func TestCodeIsSingleUse(t *testing.T) {
 	tr := &recordingTransport{}
-	ch := whatsapp.New(tr, staticNumbers{number: "+234", ok: true})
+	ch := whatsapp.New(tr, staticNumbers{number: "+2348010000000", ok: true})
 	_ = ch.Deliver(context.Background(), request("apr_1"))
 	_, body, _ := tr.snapshot()
 	code := extractCode(t, body)
@@ -154,7 +154,7 @@ func TestCodeIsSingleUse(t *testing.T) {
 func TestExpiredCodeDoesNotAuthorize(t *testing.T) {
 	now := time.Now()
 	tr := &recordingTransport{}
-	ch := whatsapp.New(tr, staticNumbers{number: "+234", ok: true},
+	ch := whatsapp.New(tr, staticNumbers{number: "+2348010000000", ok: true},
 		whatsapp.WithClock(func() time.Time { return now }))
 
 	r := request("apr_1")
@@ -171,7 +171,7 @@ func TestExpiredCodeDoesNotAuthorize(t *testing.T) {
 }
 
 func TestUnknownRequestDoesNotAuthorize(t *testing.T) {
-	ch := whatsapp.New(&recordingTransport{}, staticNumbers{number: "+234", ok: true})
+	ch := whatsapp.New(&recordingTransport{}, staticNumbers{number: "+2348010000000", ok: true})
 	if d := ch.Verify("apr_never_sent", "000000", "self"); d.Authorized {
 		t.Error("an unknown request authorized")
 	}

@@ -42,10 +42,11 @@ CREATE TABLE IF NOT EXISTS api_keys (
 );
 
 CREATE TABLE IF NOT EXISTS subjects (
-    tenant TEXT NOT NULL,
-    id     TEXT NOT NULL,
-    type   TEXT NOT NULL,
-    role   TEXT NOT NULL,
+    tenant  TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    type    TEXT NOT NULL,
+    role    TEXT NOT NULL,
+    contact TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (tenant, id)
 );
 
@@ -69,8 +70,22 @@ CREATE TABLE IF NOT EXISTS pending_approvals (
     channel         TEXT NOT NULL,
     approvers       TEXT NOT NULL,  -- JSON array
     summary         TEXT NOT NULL,
+    subject         TEXT NOT NULL DEFAULT '',
     expires_at_ns   INTEGER NOT NULL  -- Unix nanoseconds, UTC; integer so range
                                       -- pruning orders correctly
+);
+
+CREATE TABLE IF NOT EXISTS approval_codes (
+    request_id    TEXT PRIMARY KEY,
+    code_mac      TEXT NOT NULL,     -- HMAC under a process-held key, never the code
+    number        TEXT NOT NULL,
+    expires_at_ns INTEGER NOT NULL,
+    attempts      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS approval_code_numbers (
+    number     TEXT PRIMARY KEY,     -- latest request delivered to this number
+    request_id TEXT NOT NULL
 );
 `
 
@@ -102,7 +117,40 @@ func Open(path string) (*DB, error) {
 		_ = sqldb.Close()
 		return nil, fmt.Errorf("persistence: cannot apply schema: %w", err)
 	}
+	if err := migrate(sqldb); err != nil {
+		_ = sqldb.Close()
+		return nil, err
+	}
 	return &DB{sql: sqldb}, nil
+}
+
+// migrations are additive columns introduced after a table first shipped.
+// CREATE TABLE IF NOT EXISTS leaves an existing table untouched, so a database
+// created by an earlier build would otherwise lack them. Each is applied only
+// when missing, which makes Open idempotent across upgrades.
+var migrations = []struct{ table, column, decl string }{
+	{"subjects", "contact", "TEXT NOT NULL DEFAULT ''"},
+	{"pending_approvals", "subject", "TEXT NOT NULL DEFAULT ''"},
+}
+
+func migrate(db *sql.DB) error {
+	for _, m := range migrations {
+		var n int
+		if err := db.QueryRow(
+			`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, m.table, m.column,
+		).Scan(&n); err != nil {
+			return fmt.Errorf("persistence: cannot inspect %s: %w", m.table, err)
+		}
+		if n > 0 {
+			continue
+		}
+		// Identifiers come from the constant list above, never from input.
+		stmt := fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, m.table, m.column, m.decl)
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("persistence: cannot migrate %s.%s: %w", m.table, m.column, err)
+		}
+	}
+	return nil
 }
 
 // Close releases the database handle.

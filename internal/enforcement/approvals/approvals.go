@@ -33,6 +33,12 @@ type Request struct {
 	Approvers      []string
 	Summary        string
 	ExpiresAt      time.Time
+
+	// Subject is the subject the action was requested for, as RuntimeX resolved
+	// it — never a value from the request body. A channel uses it to resolve an
+	// approver selector such as "subject:self" to an address held in the
+	// directory. Empty for an autonomous agent acting for no subject.
+	Subject principal.SubjectID
 }
 
 // Channel delivers an approval request to a human and, later, attests that a
@@ -141,6 +147,13 @@ func (m *Manager) Open(ctx context.Context, d decision.Decision, summary string)
 		Approvers:      append([]string(nil), req.Approvers...),
 		Summary:        summary,
 		ExpiresAt:      m.now().UTC().Add(req.Timeout),
+	}
+	// Bind the request to the subject only when RuntimeX vouched for it. An
+	// unverified subject id is just a string the caller supplied; resolving an
+	// approver address from it would let the caller pick whose phone the code
+	// goes to.
+	if _, trusted := d.Principal.TrustedSubjectRole(); trusted {
+		r.Subject = d.Principal.Subject.ID
 	}
 	if err := m.pending.Put(r); err != nil {
 		return Request{}, err

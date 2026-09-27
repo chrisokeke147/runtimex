@@ -149,11 +149,11 @@ func newEnv(t *testing.T) *env {
 		Class: identity.KeyClassDataPlane, Tenant: tenantOther,
 		AgentID: "agt_other", AgentName: agentName, AgentVersion: agentVersion,
 	}))
-	must(t, dir.AddSubject(tenantTry, identity.Subject{ID: driverID, Type: "user", Role: "driver"}))
+	must(t, dir.AddSubject(tenantTry, identity.Subject{ID: driverID, Type: "user", Role: "driver", Contact: driverContact}))
 	must(t, dir.AddSubject(tenantTry, identity.Subject{ID: riderID, Type: "user", Role: "rider"}))
 	// tenantOther has a subject with the SAME id but a different role, which is
 	// how the isolation tests detect a directory that ignores tenancy.
-	must(t, dir.AddSubject(tenantOther, identity.Subject{ID: driverID, Type: "user", Role: "rider"}))
+	must(t, dir.AddSubject(tenantOther, identity.Subject{ID: driverID, Type: "user", Role: "rider", Contact: otherTenantContact}))
 
 	engine := loadEngine(t)
 	approvals := pdp.NewMemoryApprovals()

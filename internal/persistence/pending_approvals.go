@@ -35,14 +35,15 @@ func (s *PendingApprovalStore) Put(r approvals.Request) error {
 		return fmt.Errorf("persistence: cannot encode approvers: %w", err)
 	}
 	_, err = s.db.Exec(`
-INSERT INTO pending_approvals (id, tenant, parameters_hash, channel, approvers, summary, expires_at_ns)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO pending_approvals (id, tenant, parameters_hash, channel, approvers, summary, subject, expires_at_ns)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
     tenant=excluded.tenant, parameters_hash=excluded.parameters_hash,
     channel=excluded.channel, approvers=excluded.approvers,
-    summary=excluded.summary, expires_at_ns=excluded.expires_at_ns`,
+    summary=excluded.summary, subject=excluded.subject,
+    expires_at_ns=excluded.expires_at_ns`,
 		r.ID, string(r.Tenant), r.ParametersHash, r.Channel, string(approvers),
-		r.Summary, r.ExpiresAt.UTC().UnixNano())
+		r.Summary, string(r.Subject), r.ExpiresAt.UTC().UnixNano())
 	if err != nil {
 		return fmt.Errorf("persistence: cannot store pending approval: %w", err)
 	}
@@ -54,13 +55,13 @@ ON CONFLICT(id) DO UPDATE SET
 // can distinguish "not pending" from "could not read".
 func (s *PendingApprovalStore) Get(id string) (approvals.Request, bool, error) {
 	var (
-		tenant, phash, channel, approvers, summary string
-		expiresNS                                  int64
+		tenant, phash, channel, approvers, summary, subject string
+		expiresNS                                           int64
 	)
 	err := s.db.QueryRow(`
-SELECT tenant, parameters_hash, channel, approvers, summary, expires_at_ns
+SELECT tenant, parameters_hash, channel, approvers, summary, subject, expires_at_ns
 FROM pending_approvals WHERE id = ?`, id).
-		Scan(&tenant, &phash, &channel, &approvers, &summary, &expiresNS)
+		Scan(&tenant, &phash, &channel, &approvers, &summary, &subject, &expiresNS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return approvals.Request{}, false, nil
 	}
@@ -80,6 +81,7 @@ FROM pending_approvals WHERE id = ?`, id).
 		Channel:        channel,
 		Approvers:      approverList,
 		Summary:        summary,
+		Subject:        principal.SubjectID(subject),
 		ExpiresAt:      time.Unix(0, expiresNS).UTC(),
 	}, true, nil
 }

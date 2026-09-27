@@ -69,6 +69,19 @@ type Subject struct {
 	ID   principal.SubjectID
 	Type string
 	Role string
+
+	// Contact is the out-of-band address an approval channel reaches this
+	// subject at (for a messaging channel, an E.164 number). It is held here,
+	// server-side, so an approval code always goes to an address RuntimeX
+	// registered and never to one the request supplied — otherwise a
+	// compromised agent could route the code to itself.
+	//
+	// It is deliberately NOT copied into the resolved principal: contact
+	// details have no business in a decision or the evidence log, and keeping
+	// them out means those records never carry personal data they do not need.
+	// Format is validated by the channel that uses it, not here, so the
+	// directory stays channel-agnostic.
+	Contact string
 }
 
 // Directory holds credentials and subject attributes and runs identity
@@ -120,6 +133,22 @@ func (d *Directory) AddSubject(tenant principal.TenantID, s Subject) error {
 		return errors.New("identity: subject requires tenant, id and type")
 	}
 	return d.backend.PutSubject(tenant, s)
+}
+
+// Contact returns the out-of-band contact address RuntimeX holds for a subject.
+//
+// It fails closed: an unknown subject, an empty contact, and a storage error
+// all return ok=false, so a channel that cannot confirm where to send a code
+// sends nothing — and an approval that is never delivered is never granted.
+func (d *Directory) Contact(tenant principal.TenantID, id principal.SubjectID) (string, bool) {
+	if tenant == "" || id == "" {
+		return "", false
+	}
+	s, ok, err := d.backend.GetSubject(tenant, id)
+	if err != nil || !ok || strings.TrimSpace(s.Contact) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(s.Contact), true
 }
 
 // Authenticate resolves a raw API key to its registered credential.

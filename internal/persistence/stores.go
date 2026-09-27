@@ -160,9 +160,10 @@ SELECT class, tenant, agent_id, agent_name, agent_version FROM api_keys WHERE di
 
 func (b *IdentityBackend) PutSubject(tenant principal.TenantID, s identity.Subject) error {
 	_, err := b.db.Exec(`
-INSERT INTO subjects (tenant, id, type, role) VALUES (?, ?, ?, ?)
-ON CONFLICT(tenant, id) DO UPDATE SET type=excluded.type, role=excluded.role`,
-		string(tenant), string(s.ID), s.Type, s.Role)
+INSERT INTO subjects (tenant, id, type, role, contact) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(tenant, id) DO UPDATE SET
+    type=excluded.type, role=excluded.role, contact=excluded.contact`,
+		string(tenant), string(s.ID), s.Type, s.Role, s.Contact)
 	if err != nil {
 		return fmt.Errorf("persistence: cannot store subject: %w", err)
 	}
@@ -170,14 +171,14 @@ ON CONFLICT(tenant, id) DO UPDATE SET type=excluded.type, role=excluded.role`,
 }
 
 func (b *IdentityBackend) GetSubject(tenant principal.TenantID, id principal.SubjectID) (identity.Subject, bool, error) {
-	var typ, role string
-	err := b.db.QueryRow(`SELECT type, role FROM subjects WHERE tenant = ? AND id = ?`,
-		string(tenant), string(id)).Scan(&typ, &role)
+	var typ, role, contact string
+	err := b.db.QueryRow(`SELECT type, role, contact FROM subjects WHERE tenant = ? AND id = ?`,
+		string(tenant), string(id)).Scan(&typ, &role, &contact)
 	if errors.Is(err, sql.ErrNoRows) {
 		return identity.Subject{}, false, nil
 	}
 	if err != nil {
 		return identity.Subject{}, false, fmt.Errorf("persistence: cannot read subject: %w", err)
 	}
-	return identity.Subject{ID: id, Type: typ, Role: role}, true, nil
+	return identity.Subject{ID: id, Type: typ, Role: role, Contact: contact}, true, nil
 }

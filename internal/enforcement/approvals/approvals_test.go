@@ -224,3 +224,32 @@ func TestFailedDeliveryLeavesNothingPending(t *testing.T) {
 		t.Fatal("Open should fail when delivery fails")
 	}
 }
+
+// The request carries the subject only when RuntimeX vouched for it. A channel
+// resolves "subject:self" to an address from that id, so binding an unverified
+// (caller-supplied) id would let the caller choose whose phone gets the code.
+func TestOpenBindsSubjectOnlyWhenVerified(t *testing.T) {
+	ch := &recordingChannel{name: "whatsapp"}
+	m := newManager(t, newRecorder(), ch)
+
+	verified := approvalDecision()
+	verified.Principal.Subject = &principal.Subject{ID: "usr_083", Type: "user", Role: "driver"}
+	r, err := m.Open(context.Background(), verified, "s")
+	if err != nil {
+		t.Fatalf("open verified: %v", err)
+	}
+	if r.Subject != "usr_083" {
+		t.Errorf("verified subject not bound: %q", r.Subject)
+	}
+
+	unverified := approvalDecision()
+	unverified.Principal.Subject = &principal.Subject{ID: "usr_attacker", Type: "unknown"}
+	unverified.Principal.AssertionSource = principal.AssertionSourceUnverified
+	r, err = m.Open(context.Background(), unverified, "s")
+	if err != nil {
+		t.Fatalf("open unverified: %v", err)
+	}
+	if r.Subject != "" {
+		t.Errorf("unverified subject %q was bound to the request", r.Subject)
+	}
+}

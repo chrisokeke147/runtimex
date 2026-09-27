@@ -17,7 +17,6 @@ import (
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
-	approvalsvc "github.com/runtimex/runtimex/internal/enforcement/approvals"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
 	"github.com/runtimex/runtimex/internal/enforcement/evidence"
 	"github.com/runtimex/runtimex/internal/enforcement/gateway"
@@ -71,7 +70,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		approvals approvalStore
 		store     credentials.Store
 		enroller  secretEnroller
-		pending   approvalsvc.PendingStore // nil -> Manager uses an in-memory store
+		durable   *persistence.DB // nil when state is in-memory
 	)
 	upstreams := map[string]credentials.Upstream{}
 
@@ -84,7 +83,7 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		registry = tools.NewRegistryWithBackend(db.ToolBackend())
 		dir = identity.NewDirectoryWithBackend(db.IdentityBackend())
 		approvals = db.ApprovalStore()
-		pending = db.PendingApprovalStore()
+		durable = db
 		ss := db.SecretStore()
 		store, enroller = ss, ss
 		fmt.Fprintf(out, "durable state at %s\n", *dbPath)
@@ -151,7 +150,11 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	// environment. Absent that, REQUIRE_APPROVAL decisions are still produced
 	// and recorded; nothing is dispatched, and the inbound webhook reports it is
 	// not configured rather than pretending to work.
-	if mgr, inbound, validator := buildWhatsAppApprovals(approvals, pending, out); mgr != nil {
+	mgr, inbound, validator, err := buildWhatsAppApprovals(approvals, durable, dir, out)
+	if err != nil {
+		return err
+	}
+	if mgr != nil {
 		gwOpts.Approvals = mgr
 		gwOpts.Inbound = inbound
 		gwOpts.InboundValidator = validator
@@ -182,6 +185,12 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		}
 	}()
 
+	done := make(chan struct{})
+	defer close(done)
+	if durable != nil {
+		go pruneExpired(durable, logger, done)
+	}
+
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 
@@ -191,6 +200,31 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	case <-stop:
 		fmt.Fprintln(out, "shutting down")
 		return httpSrv.Close()
+	}
+}
+
+// pruneInterval is how often expired approval state is swept.
+const pruneInterval = time.Minute
+
+// pruneExpired periodically deletes expired pending approvals and approval
+// codes. It is housekeeping, not a control — expired state already cannot
+// authorize anything — but approval codes carry the number they were sent to,
+// and personal data should not outlive its purpose.
+func pruneExpired(db *persistence.DB, logger *slog.Logger, done <-chan struct{}) {
+	t := time.NewTicker(pruneInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case now := <-t.C:
+			if _, err := db.PendingApprovalStore().DeleteExpired(now); err != nil {
+				logger.Error("prune pending approvals", "error", err)
+			}
+			if _, err := db.ApprovalCodeStore().DeleteExpired(now); err != nil {
+				logger.Error("prune approval codes", "error", err)
+			}
+		}
 	}
 }
 
@@ -348,11 +382,15 @@ func seedTryWallet(
 
 	if err := dir.AddSubject(seedTenant, identity.Subject{
 		ID: seedDriverID, Type: "user", Role: "driver",
+		// Fictional (NANP 555-01xx is reserved for fiction), so the seed can
+		// never message a real person.
+		Contact: "+12025550183",
 	}); err != nil {
 		return err
 	}
 	if err := dir.AddSubject(seedTenant, identity.Subject{
 		ID: seedRiderID, Type: "user", Role: "rider",
+		Contact: "+12025550111",
 	}); err != nil {
 		return err
 	}
