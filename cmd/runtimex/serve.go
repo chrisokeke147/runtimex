@@ -140,10 +140,14 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	// Without enrolled tools RuntimeX stays decision-only, and /v1/execute says
 	// so rather than pretending to enforce.
 	gwOpts := gateway.Options{Directory: dir, PDP: decider, Logger: logger}
-	if len(upstreams) > 0 {
+	if len(upstreams) > 0 || durable != nil {
 		gwOpts.Broker = credentials.EnforcingBroker{Store: store}
 		gwOpts.Store = store
 		gwOpts.Upstreams = upstreams
+	}
+	if durable != nil {
+		// Endpoints provisioned with `runtimex admin upstream set`, per tenant.
+		gwOpts.UpstreamResolver = newDBUpstreams(durable, logger)
 	}
 
 	// The WhatsApp approval loop is enabled only when Twilio is configured via

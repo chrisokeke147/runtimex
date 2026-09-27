@@ -11,6 +11,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/runtimex/runtimex/internal/adapters/httpupstream"
 	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
@@ -47,6 +48,8 @@ func cmdAdmin(args []string, in io.Reader, out io.Writer) error {
 		return adminGrant(rest, out)
 	case "secret":
 		return adminSecret(rest, in, out)
+	case "upstream":
+		return adminUpstream(rest, out)
 	case "help", "-h", "--help":
 		_, _ = io.WriteString(out, adminUsage)
 		return nil
@@ -64,6 +67,7 @@ Usage:
   runtimex admin tool register -db FILE -tenant T -manifest tool.json
   runtimex admin grant         -db FILE -tenant T -agent-name N -tool NAME -ops op1,op2
   runtimex admin secret enroll -db FILE -tenant T -tool NAME      (secret on stdin)
+  runtimex admin upstream set  -db FILE -tenant T -tool NAME -url https://... [-auth-header H] [-auth-prefix P]
 
 Examples:
   runtimex admin key create -db rtx.db -tenant ten_acme -agent-name payments-agent -agent-version 1.0.0
@@ -386,5 +390,49 @@ func adminSecret(args []string, in io.Reader, out io.Writer) error {
 	// Never echo the secret, its length, or a fragment of it.
 	fmt.Fprintf(out, "enrolled a downstream secret for tool %s in %s\n", *toolName, *tenant)
 	fmt.Fprintln(out, "Remove this credential from every agent: RuntimeX can only enforce what the agent cannot reach directly.")
+	return nil
+}
+
+// ---- upstreams -------------------------------------------------------------
+
+func adminUpstream(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "set" {
+		return errors.New(`admin upstream: expected "set"`)
+	}
+	fs := newFlagSet("admin upstream set", out)
+	db := fs.String("db", "", "database file")
+	tenant := fs.String("tenant", "", "tenant")
+	toolName := fs.String("tool", "", "enrolled tool this endpoint executes")
+	rawURL := fs.String("url", "", "https endpoint; may contain {operation}")
+	header := fs.String("auth-header", "", `header carrying the credential (default "Authorization")`)
+	prefix := fs.String("auth-prefix", "", `credential prefix (default "Bearer " for Authorization, none otherwise)`)
+	insecure := fs.Bool("allow-insecure-http", false, "permit http:// to a loopback host, for local development only")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if err := requireFlags("tenant", *tenant, "tool", *toolName, "url", *rawURL); err != nil {
+		return err
+	}
+	// Validate exactly as serve will, so a bad endpoint is refused now rather
+	// than on the first authorized payment.
+	cfg := httpupstream.Config{URL: *rawURL, AuthHeader: *header, AuthPrefix: *prefix, AllowInsecureHTTP: *insecure}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	d, err := openAdminDB(*db)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err := d.UpstreamStore().Put(principal.TenantID(*tenant), *toolName, persistence.UpstreamConfig{
+		URL: *rawURL, AuthHeader: *header, AuthPrefix: *prefix, AllowInsecureHTTP: *insecure,
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "upstream for %s in %s: POST %s (credential in %s)\n", *toolName, *tenant, *rawURL, cfg.AuthHeader)
+	if !d.SecretStore().Enrolled(principal.TenantID(*tenant), *toolName) {
+		fmt.Fprintln(out, "Note: no secret is enrolled for this tool yet; /v1/execute will refuse it until one is.")
+	}
 	return nil
 }

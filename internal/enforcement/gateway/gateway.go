@@ -34,6 +34,7 @@ import (
 
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
 	"github.com/runtimex/runtimex/internal/enforcement/approvals"
 	"github.com/runtimex/runtimex/internal/enforcement/credentials"
@@ -60,6 +61,15 @@ type ApprovalResolver interface {
 	Respond(requestID string, d approvals.Decision) error
 }
 
+// UpstreamResolver finds the execution adapter for a tenant's tool.
+//
+// It is tenant-scoped because tools are: two tenants may each register a tool
+// named "wallet" that points at different providers, and a lookup by name alone
+// would send one tenant's brokered credential to the other's endpoint.
+type UpstreamResolver interface {
+	Upstream(tenant principal.TenantID, toolName string) (credentials.Upstream, bool)
+}
+
 // InboundChannel maps an inbound message (a sender identifier and the text they
 // sent) to a pending approval request and verifies it. A concrete channel such
 // as the WhatsApp adapter satisfies this structurally, so the gateway — which
@@ -74,7 +84,8 @@ type Server struct {
 	pdp       *pdp.PDP
 	broker    credentials.Broker
 	store     credentials.Store
-	upstreams map[string]credentials.Upstream // by tool name
+	upstreams map[string]credentials.Upstream // by tool name, tenant-agnostic (dev seed)
+	resolver  UpstreamResolver                // tenant-scoped; consulted first
 	approvals ApprovalResolver
 	inbound   map[string]InboundChannel // channel name -> inbound handler
 	validate  func(*http.Request) bool
@@ -100,7 +111,8 @@ type Options struct {
 	PDP              *pdp.PDP
 	Broker           credentials.Broker
 	Store            credentials.Store
-	Upstreams        map[string]credentials.Upstream
+	Upstreams        map[string]credentials.Upstream // tenant-agnostic; single-tenant/dev use only
+	UpstreamResolver UpstreamResolver                // tenant-scoped; preferred
 	Approvals        ApprovalResolver
 	Inbound          map[string]InboundChannel
 	InboundValidator func(*http.Request) bool
@@ -122,6 +134,7 @@ func New(o Options) (*Server, error) {
 		broker:    o.Broker,
 		store:     o.Store,
 		upstreams: o.Upstreams,
+		resolver:  o.UpstreamResolver,
 		approvals: o.Approvals,
 		inbound:   o.Inbound,
 		validate:  o.InboundValidator,
@@ -137,6 +150,18 @@ func New(o Options) (*Server, error) {
 		s.nowFn = time.Now
 	}
 	return s, nil
+}
+
+// upstreamFor finds the adapter for a tenant's tool: the tenant-scoped resolver
+// first, then the tenant-agnostic map.
+func (s *Server) upstreamFor(tenant principal.TenantID, toolName string) (credentials.Upstream, bool) {
+	if s.resolver != nil {
+		if up, ok := s.resolver.Upstream(tenant, toolName); ok {
+			return up, true
+		}
+	}
+	up, ok := s.upstreams[toolName]
+	return up, ok
 }
 
 // Handler returns the HTTP routes.

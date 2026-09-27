@@ -83,6 +83,16 @@ CREATE TABLE IF NOT EXISTS approval_codes (
     attempts      INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS upstreams (
+    tenant              TEXT NOT NULL,
+    tool_name           TEXT NOT NULL,
+    url                 TEXT NOT NULL,
+    auth_header         TEXT NOT NULL DEFAULT '',
+    auth_prefix         TEXT NOT NULL DEFAULT '',
+    allow_insecure_http INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tenant, tool_name)
+);
+
 CREATE TABLE IF NOT EXISTS approval_code_numbers (
     number     TEXT PRIMARY KEY,     -- latest request delivered to this number
     request_id TEXT NOT NULL

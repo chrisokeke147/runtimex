@@ -60,7 +60,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 			"this tool is not enrolled for brokered execution; RuntimeX is advisory for it")
 		return
 	}
-	up, hasUpstream := s.upstreams[ac.ToolName]
+	up, hasUpstream := s.upstreamFor(ac.Tenant, ac.ToolName)
 	if !hasUpstream {
 		writeError(w, http.StatusConflict, "no_upstream",
 			"this tool is enrolled but has no execution adapter configured")
