@@ -25,6 +25,7 @@ import (
 	"github.com/runtimex/runtimex/internal/enforcement/inspect"
 	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 	"github.com/runtimex/runtimex/internal/enforcement/policy"
+	"github.com/runtimex/runtimex/internal/enforcement/taint"
 	"github.com/runtimex/runtimex/internal/enforcement/tools"
 	"github.com/runtimex/runtimex/internal/persistence"
 )
@@ -122,12 +123,17 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		fmt.Fprintf(out, "shared replay cache at %s\n", *redisAddr)
 	}
 
+	// Session taint: content flagged at /v1/inspect makes the session's later
+	// decisions stricter. Per process; see docs/injection.md.
+	taints := taint.New()
+
 	pdpOpts := pdp.Options{
 		Registry:  registry,
 		Engine:    engine,
 		Evidence:  writer,
 		Approvals: approvals,
 		Inspector: inspect.New(),
+		Taint:     taints,
 	}
 	if replayCache != nil {
 		pdpOpts.Replay = replayCache
@@ -140,7 +146,15 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	// The enforcing broker is wired in only when secrets have been enrolled.
 	// Without enrolled tools RuntimeX stays decision-only, and /v1/execute says
 	// so rather than pretending to enforce.
-	gwOpts := gateway.Options{Directory: dir, PDP: decider, Logger: logger}
+	gwOpts := gateway.Options{Directory: dir, PDP: decider, Logger: logger, Taint: taints}
+	screener, err := buildSemantic(taints, logger, out)
+	if err != nil {
+		return err
+	}
+	if screener != nil {
+		gwOpts.Semantic = screener
+		defer screener.Close()
+	}
 	if len(upstreams) > 0 || durable != nil {
 		gwOpts.Broker = credentials.EnforcingBroker{Store: store}
 		gwOpts.Store = store

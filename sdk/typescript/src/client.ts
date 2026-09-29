@@ -16,8 +16,8 @@ import {
   Unauthenticated,
   Unavailable,
 } from "./errors.ts";
-import type { Decision, Execution, Source } from "./models.ts";
-import { parseDecision, parseExecution, source } from "./models.ts";
+import type { Content, Decision, Execution, InspectResult, Source } from "./models.ts";
+import { parseDecision, parseExecution, parseInspect, source } from "./models.ts";
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const USER_AGENT = "runtimex-ts/0.1.0";
@@ -118,6 +118,28 @@ export class RuntimeX {
    */
   async execute(args: DecideArgs): Promise<Execution> {
     return parseExecution(await this.post("/v1/execute", this.body(args)));
+  }
+
+  /**
+   * Screen untrusted content the agent read, before it acts on it. If
+   * injection indicators are found, later decisions in the session are treated
+   * as triggered by untrusted content (consequential actions then typically
+   * need approval). Pass the same `session` you pass to `decide`.
+   *
+   * Detection is a signal, not a guarantee: a clean result does not mean the
+   * content is safe.
+   */
+  async inspect(contents: Content[], opts: { session?: string; subjectId?: string }): Promise<InspectResult> {
+    if (!opts.session && !opts.subjectId) {
+      throw new ConfigError("inspect needs a session or subjectId so findings apply to later decisions");
+    }
+    return parseInspect(
+      await this.post("/v1/inspect", {
+        session: opts.session ?? "",
+        subject_id: opts.subjectId ?? "",
+        sources: contents.map((c) => ({ uri: c.uri, kind: c.kind ?? "web", text: c.text })),
+      }),
+    );
   }
 
   /** Resolves true if the instance answers its health check; never rejects. */

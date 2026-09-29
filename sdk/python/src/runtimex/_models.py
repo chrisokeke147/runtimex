@@ -267,3 +267,52 @@ class Source:
 
     def _wire(self) -> dict[str, Any]:
         return {"uri": self.uri, "kind": self.kind, "untrusted": self.untrusted}
+
+
+@dataclass(frozen=True)
+class Content:
+    """A piece of untrusted content the agent read, submitted to
+    :meth:`~runtimex.RuntimeX.inspect` before the agent acts on it.
+
+    ``text`` is screened and never stored or echoed back by RuntimeX.
+    """
+
+    uri: str
+    text: str
+    kind: str = "web"
+
+    def _wire(self) -> dict[str, Any]:
+        return {"uri": self.uri, "kind": self.kind, "text": self.text}
+
+
+@dataclass(frozen=True)
+class InspectFinding:
+    uri: str
+    classes: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class InspectResult:
+    """Outcome of :meth:`~runtimex.RuntimeX.inspect`.
+
+    ``tainted`` means injection indicators were found: RuntimeX will treat the
+    session's later actions as triggered by untrusted content (typically
+    requiring approval for consequential ones). ``semantic`` is "queued",
+    "disabled" or "dropped" — a queued semantic check may taint the session
+    later, after this call returns.
+    """
+
+    tainted: bool
+    findings: Sequence[InspectFinding] = ()
+    semantic: str = "disabled"
+
+    @classmethod
+    def _from(cls, d: Mapping[str, Any]) -> "InspectResult":
+        return cls(
+            tainted=bool(d.get("tainted", False)),
+            findings=tuple(
+                InspectFinding(uri=f.get("uri", ""), classes=tuple(f.get("classes", ()) or ()))
+                for f in d.get("findings", ()) or ()
+            ),
+            semantic=d.get("semantic", "disabled"),
+        )

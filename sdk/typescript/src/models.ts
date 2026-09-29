@@ -236,3 +236,39 @@ export function parseExecution(d: Wire): Execution {
     permitsExecution: permits(verdict),
   };
 }
+
+/** Untrusted content the agent read, submitted to `inspect` before it acts. */
+export interface Content {
+  uri: string;
+  text: string;
+  kind?: string;
+}
+
+export interface InspectFinding {
+  uri: string;
+  classes: readonly string[];
+}
+
+/**
+ * Outcome of `RuntimeX.inspect`. `tainted` means injection indicators were
+ * found: later actions in the session are treated as triggered by untrusted
+ * content. `semantic` is "queued", "disabled" or "dropped".
+ */
+export interface InspectResult {
+  tainted: boolean;
+  findings: readonly InspectFinding[];
+  semantic: string;
+}
+
+export function parseInspect(d: Wire): InspectResult {
+  return {
+    tainted: bool(d.tainted),
+    semantic: str(d.semantic) || "disabled",
+    findings: Array.isArray(d.findings)
+      ? d.findings.map((f: Wire) => ({
+          uri: str(f.uri),
+          classes: Array.isArray(f.classes) ? f.classes.map(str) : [],
+        }))
+      : [],
+  };
+}

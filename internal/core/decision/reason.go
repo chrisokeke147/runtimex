@@ -43,6 +43,12 @@ const (
 	ReasonUntrustedContent ReasonCode = "CONTEXT.UNTRUSTED_CONTENT"
 	ReasonSecretDetected   ReasonCode = "CONTENT.SECRET_DETECTED"
 	ReasonPIIDetected      ReasonCode = "CONTENT.PII_DETECTED"
+	// ReasonInjectionSuspected: prompt-injection indicators were found in the
+	// action's parameters or in content this session read. A signal only.
+	ReasonInjectionSuspected ReasonCode = "CONTENT.INJECTION_SUSPECTED"
+	// ReasonSessionTainted: content read earlier in this session was flagged, so
+	// the action is treated as triggered by untrusted content.
+	ReasonSessionTainted ReasonCode = "CONTEXT.SESSION_TAINTED"
 
 	// Request integrity.
 	ReasonContractExpired    ReasonCode = "REQUEST.EXPIRED"

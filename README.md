@@ -97,7 +97,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | TypeScript SDK (zero-dependency, same surface) | ✅ [`sdk/typescript`](sdk/typescript) |
 | MCP proxy (manifest pinning, per-call authorization, result screening) | ✅ [`runtimex mcp`](docs/mcp.md) |
 | Operator dashboard (read-only, over the evidence log) | ✅ `runtimex dashboard` |
-| Semantic detection, HTTP/SSE MCP transport | ⬜ |
+| Prompt-injection detection: deterministic + async semantic, session taint (`/v1/inspect`) | ✅ [signal, not a verdict](docs/injection.md) |
+| HTTP (Streamable) MCP transport | ⬜ |
 
 ### Enforcement is per tool
 
@@ -141,6 +142,7 @@ vocabulary in the engine; no direct printing from the enforcement path.
 - [Decision evidence](docs/decision-evidence.md)
 - [Developer guide](docs/developer-guide.md)
 - [MCP proxy](docs/mcp.md) — pin an MCP server and put RuntimeX in front of it
+- [Prompt-injection detection](docs/injection.md) — what the signal is, how it reaches decisions, measured rates and limits
 - [Configuration and provisioning](docs/configuration.md) — every key and setting you supply
 - [TRY policy pack](docs/try-policy-pack.md)
 

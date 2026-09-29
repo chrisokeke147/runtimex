@@ -38,8 +38,11 @@ const (
 	WeightCompensable  = 8
 
 	WeightUntrustedContent = 15
-	WeightSecretDetected   = 15
-	WeightPIIDetected      = 10
+	// Deliberately modest: injection detection misses real attacks and flags
+	// some benign text, so it nudges the score rather than dominating it.
+	WeightInjectionSignal = 10
+	WeightSecretDetected  = 15
+	WeightPIIDetected     = 10
 
 	WeightUnverifiedIdentity = 20
 	WeightNoDestinationAllow = 15
@@ -104,14 +107,20 @@ func Score(in Input) (decision.Risk, []decision.Reason) {
 			"principal attributes were not verified by RuntimeX")
 	}
 
-	var secrets, pii int
+	var secrets, pii, injection int
 	for _, c := range in.Contract.DataClassification {
 		switch {
 		case len(c) >= 7 && c[:7] == "secret.":
 			secrets++
 		case len(c) >= 4 && c[:4] == "pii.":
 			pii++
+		case len(c) >= 10 && c[:10] == "injection.":
+			injection++
 		}
+	}
+	if injection > 0 {
+		add(decision.ReasonInjectionSuspected, WeightInjectionSignal,
+			"prompt-injection indicators detected (a signal, not a verdict)")
 	}
 	if secrets > 0 {
 		add(decision.ReasonSecretDetected, WeightSecretDetected,

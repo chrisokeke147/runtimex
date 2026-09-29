@@ -39,6 +39,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,6 +85,17 @@ type Inspector interface {
 	Classifications(p actioncontract.Parameters) []string
 }
 
+// SessionTaint reports whether a session or subject has read content flagged as
+// a likely prompt injection (see internal/enforcement/taint). The PDP only
+// reads a stored flag here — detection happened earlier, out of the decision
+// path — so no model is ever consulted while authorizing.
+type SessionTaint interface {
+	Tainted(tenant principal.TenantID, session, subject string) ([]string, bool)
+}
+
+// taintSourceKind marks the provenance entry a session taint adds.
+const taintSourceKind = "runtimex.inspection"
+
 // PDP evaluates action contracts.
 type PDP struct {
 	registry  *tools.Registry
@@ -91,6 +104,7 @@ type PDP struct {
 	approvals ApprovalStore
 	replay    ReplayCache
 	inspector Inspector
+	taint     SessionTaint
 	newID     IDGenerator
 	now       func() time.Time
 }
@@ -103,6 +117,7 @@ type Options struct {
 	Approvals ApprovalStore
 	Replay    ReplayCache
 	Inspector Inspector
+	Taint     SessionTaint
 	NewID     IDGenerator
 	Now       func() time.Time
 }
@@ -127,6 +142,7 @@ func New(o Options) (*PDP, error) {
 		approvals: o.Approvals,
 		replay:    o.Replay,
 		inspector: o.Inspector,
+		taint:     o.Taint,
 		newID:     o.NewID,
 		now:       o.Now,
 	}
@@ -194,6 +210,28 @@ func (p *PDP) Decide(ctx context.Context, ac actioncontract.ActionContract) (Out
 		ac.DataClassification = p.inspector.Classifications(ac.Parameters)
 	}
 
+	// Session taint: if content this session (or subject) read earlier was
+	// flagged, the action is treated as triggered by untrusted content. That
+	// arms the untrusted-content rules and the risk signal; it can make a
+	// decision stricter, never looser.
+	var taintReasons []decision.Reason
+	if p.taint != nil {
+		subject := ""
+		if ac.Principal.Subject != nil {
+			subject = string(ac.Principal.Subject.ID)
+		}
+		if classes, ok := p.taint.Tainted(ac.Tenant, string(ac.Principal.Session), subject); ok {
+			ac.Context.Provenance = append(ac.Context.Provenance, actioncontract.Source{
+				URI: "runtimex:session-taint", Kind: taintSourceKind, Untrusted: true,
+			})
+			ac.DataClassification = mergeClasses(ac.DataClassification, classes)
+			taintReasons = append(taintReasons, decision.Reason{
+				Code:   decision.ReasonSessionTainted,
+				Detail: "content read earlier in this session was flagged: " + strings.Join(classes, ","),
+			})
+		}
+	}
+
 	riskScore, riskReasons := risk.Score(risk.Input{
 		Contract:  ac,
 		Operation: op,
@@ -203,6 +241,7 @@ func (p *PDP) Decide(ctx context.Context, ac actioncontract.ActionContract) (Out
 		// egress layer has evaluated it. Until then no destination is named.
 		DestinationAllowed: ac.Destination == "",
 	})
+	riskReasons = append(riskReasons, taintReasons...)
 
 	approved := p.approvals.Granted(ac.Tenant, ac.ParametersHash)
 
@@ -381,4 +420,22 @@ func (a *MemoryApprovals) Granted(tenant principal.TenantID, parametersHash stri
 	defer a.mu.RUnlock()
 	_, ok := a.approved[string(tenant)+"\x00"+parametersHash]
 	return ok
+}
+
+// mergeClasses adds classes to a classification list without duplicates, in a
+// stable order.
+func mergeClasses(have, add []string) []string {
+	set := map[string]struct{}{}
+	for _, c := range have {
+		set[c] = struct{}{}
+	}
+	for _, c := range add {
+		set[c] = struct{}{}
+	}
+	out := make([]string, 0, len(set))
+	for c := range set {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out
 }

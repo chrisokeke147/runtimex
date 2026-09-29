@@ -94,6 +94,9 @@ type Server struct {
 	upstreams map[string]credentials.Upstream // by tool name, tenant-agnostic (dev seed)
 	resolver  UpstreamResolver                // tenant-scoped; consulted first
 	responses ResponseInspector
+	taint     TaintMarker
+	semantic  ContentQueue
+	detector  *inspect.Detector
 	approvals ApprovalResolver
 	inbound   map[string]InboundChannel // channel name -> inbound handler
 	validate  func(*http.Request) bool
@@ -124,11 +127,15 @@ type Options struct {
 	// ResponseInspector screens provider responses on /v1/execute. Defaults to
 	// the built-in secret/PII detector; inspection is on unless replaced.
 	ResponseInspector ResponseInspector
-	Approvals         ApprovalResolver
-	Inbound           map[string]InboundChannel
-	InboundValidator  func(*http.Request) bool
-	Logger            *slog.Logger
-	Now               func() time.Time
+	// Taint and Semantic enable POST /v1/inspect: content the agent read is
+	// screened, and a finding makes later decisions in the session stricter.
+	Taint            TaintMarker
+	Semantic         ContentQueue
+	Approvals        ApprovalResolver
+	Inbound          map[string]InboundChannel
+	InboundValidator func(*http.Request) bool
+	Logger           *slog.Logger
+	Now              func() time.Time
 }
 
 // New builds a Server.
@@ -147,6 +154,9 @@ func New(o Options) (*Server, error) {
 		upstreams: o.Upstreams,
 		resolver:  o.UpstreamResolver,
 		responses: o.ResponseInspector,
+		taint:     o.Taint,
+		semantic:  o.Semantic,
+		detector:  inspect.New(),
 		approvals: o.Approvals,
 		inbound:   o.Inbound,
 		validate:  o.InboundValidator,
@@ -184,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/decide", s.handleDecide)
 	mux.HandleFunc("POST /v1/execute", s.handleExecute)
+	mux.HandleFunc("POST /v1/inspect", s.handleInspect)
 	mux.HandleFunc("POST /v1/channels/{channel}/inbound", s.handleInbound)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleHealth)

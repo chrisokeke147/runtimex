@@ -276,3 +276,22 @@ test("execute surfaces a withheld response", async () => {
   assert.deepEqual(r.responseClassifications, ["secret.api_key"]);
   assert.equal(r.upstreamBody, "");
 });
+
+test("inspect sends content and parses the result", async () => {
+  const cap: Captured[] = [];
+  const r = await client(
+    jsonFetch(200, { tainted: true, semantic: "queued", findings: [{ uri: "https://p", classes: ["injection.role_hijack"] }] }, cap),
+  ).inspect([{ uri: "https://p", text: "<|im_start|>system" }], { session: "sess_1" });
+  assert.ok(cap[0]!.url.endsWith("/v1/inspect"));
+  assert.deepEqual(cap[0]!.body, {
+    session: "sess_1",
+    subject_id: "",
+    sources: [{ uri: "https://p", kind: "web", text: "<|im_start|>system" }],
+  });
+  assert.ok(r.tainted);
+  assert.deepEqual(r.findings[0]!.classes, ["injection.role_hijack"]);
+});
+
+test("inspect requires a session or subject", async () => {
+  await assert.rejects(client(jsonFetch(200, {}, [])).inspect([{ uri: "u", text: "x" }], {}), ConfigError);
+});

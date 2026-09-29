@@ -190,6 +190,7 @@ func (d *Detector) scan(path, s string, add func(class, path string)) {
 			add(p.class, path)
 		}
 	}
+	d.scanInjection(path, s, add)
 	if d.checkLuhn {
 		for _, cand := range digitRun.FindAllString(s, -1) {
 			if luhnValid(stripSeparators(cand)) {

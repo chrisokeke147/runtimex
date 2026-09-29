@@ -52,4 +52,7 @@ export type {
   Approval,
   Evidence,
   Source,
+  Content,
+  InspectResult,
+  InspectFinding,
 } from "./models.ts";

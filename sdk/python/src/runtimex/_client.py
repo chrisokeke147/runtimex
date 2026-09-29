@@ -21,7 +21,7 @@ from ._errors import (
     Unavailable,
     Denied,
 )
-from ._models import Decision, Execution, Source
+from ._models import Content, Decision, Execution, InspectResult, Source
 
 __all__ = ["RuntimeX"]
 
@@ -164,6 +164,28 @@ class RuntimeX:
             sources=sources,
         )
         return Execution._from(self._post("/v1/execute", body))
+
+    def inspect(
+        self,
+        contents: Sequence[Content],
+        *,
+        session: str = "",
+        subject_id: str = "",
+    ) -> InspectResult:
+        """Screen untrusted content the agent read, before it acts on it.
+
+        If injection indicators are found, RuntimeX marks the session (and
+        subject) tainted, and later decisions in it are treated as triggered by
+        untrusted content — consequential actions then typically need
+        approval. Pass the same ``session`` you pass to :meth:`decide`.
+
+        Detection is a signal, not a guarantee: a clean result does not mean
+        the content is safe. The authorization boundary is the defence.
+        """
+        if not session and not subject_id:
+            raise ConfigError("inspect needs a session or subject_id so findings apply to later decisions")
+        body = {"session": session, "subject_id": subject_id, "sources": [c._wire() for c in contents]}
+        return InspectResult._from(self._post("/v1/inspect", body))
 
     def healthy(self) -> bool:
         """True if the RuntimeX instance answers its health check.
