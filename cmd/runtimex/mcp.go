@@ -3,15 +3,19 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +46,8 @@ func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return mcpPin(args[1:], stdout, stderr)
 	case "run":
 		return mcpRun(args[1:], stdin, stdout, stderr)
+	case "http":
+		return mcpHTTP(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		_, _ = io.WriteString(stdout, mcpUsage)
 		return nil
@@ -60,6 +66,10 @@ const mcpUsage = `Put RuntimeX between an MCP client and an MCP server.
   runtimex mcp run -pins pins.json -tool NAME [-url URL] [-subject ID] [-trusted-context] -- <server command...>
       Proxy a session. Configure your MCP client to launch this instead of the server.
       The data-plane API key is read from RUNTIMEX_KEY.
+
+  runtimex mcp http -listen 127.0.0.1:9001 -upstream https://host/mcp -pins pins.json -tool NAME [-url URL] [-subject ID]
+      Proxy a remote (Streamable HTTP) MCP server. Point your MCP client at the listen
+      address instead of the server. Loopback only.
 `
 
 // splitCommand separates flags from the server command after "--".
@@ -108,8 +118,12 @@ func mcpRun(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	url := fs.String("url", "http://127.0.0.1:8080", "RuntimeX gateway URL")
 	subject := fs.String("subject", os.Getenv("RUNTIMEX_SUBJECT"), "subject the agent acts for (default $RUNTIMEX_SUBJECT)")
 	trusted := fs.Bool("trusted-context", false, "do not mark the agent's context as untrusted input (not recommended)")
+	sessionID := fs.String("session", "", "RuntimeX session for this MCP session (default: random per process)")
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
+	}
+	if *sessionID == "" {
+		*sessionID = randomSession()
 	}
 	if err := requireFlags("pins", *pinsPath, "tool", *toolName); err != nil {
 		return err
@@ -140,8 +154,9 @@ func mcpRun(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 			BaseURL: *url, Key: key, Subject: *subject,
 			Server: pins.Server, UntrustedContext: !*trusted,
 		},
-		Screen: inspect.New().ScanText,
-		Log:    stderr,
+		Screen:  inspect.New().ScanText,
+		Log:     stderr,
+		Session: *sessionID,
 	}
 	runErr := proxy.Run(ctx, stdin, stdout, serverIn, serverOut)
 	waitErr := cmd.Wait()
@@ -361,4 +376,84 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.w.Write(p)
+}
+
+// randomSession names a RuntimeX session for one MCP proxy process, so taint
+// from one agent run never carries into another.
+func randomSession() string {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "mcp-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return "mcp-" + hex.EncodeToString(b)
+}
+
+// ---- http -----------------------------------------------------------------------------
+
+func mcpHTTP(args []string, stdout, stderr io.Writer) error {
+	fs := newFlagSet("mcp http", stderr)
+	listen := fs.String("listen", "127.0.0.1:9001", "address MCP clients connect to (loopback only)")
+	upstream := fs.String("upstream", "", "the MCP server's Streamable HTTP endpoint, e.g. https://mcp.example.com/mcp (required)")
+	pinsPath := fs.String("pins", "", "pin file from `runtimex mcp pin` (required)")
+	toolName := fs.String("tool", "", "RuntimeX tool this MCP server is registered as (required)")
+	url := fs.String("url", "http://127.0.0.1:8080", "RuntimeX gateway URL")
+	subject := fs.String("subject", os.Getenv("RUNTIMEX_SUBJECT"), "subject the agent acts for (default $RUNTIMEX_SUBJECT)")
+	trusted := fs.Bool("trusted-context", false, "do not mark the agent's context as untrusted input (not recommended)")
+	insecure := fs.Bool("allow-insecure-upstream", false, "permit an http:// upstream on a loopback host, for development only")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := requireFlags("upstream", *upstream, "pins", *pinsPath, "tool", *toolName); err != nil {
+		return err
+	}
+	// Whoever can reach this endpoint gets decisions made under your agent's
+	// RuntimeX key, so it is never exposed beyond this host.
+	if !loopbackAddr(*listen) {
+		return fmt.Errorf("mcp: refusing to listen on %s: the proxy acts with your RuntimeX key and serves loopback only", *listen)
+	}
+	key := os.Getenv("RUNTIMEX_KEY")
+	if key == "" {
+		return errors.New("mcp: set RUNTIMEX_KEY to a data-plane API key")
+	}
+	pins, err := mcp.LoadPins(*pinsPath)
+	if err != nil {
+		return err
+	}
+	core := &mcp.Proxy{
+		Tool: *toolName,
+		Pins: pins,
+		Decider: mcp.HTTPDecider{
+			BaseURL: *url, Key: key, Subject: *subject,
+			Server: pins.Server, UntrustedContext: !*trusted,
+		},
+		Screen:  inspect.New().ScanText,
+		Log:     stderr,
+		Session: randomSession(),
+	}
+	hp, err := mcp.NewHTTPProxy(core, *upstream, mcp.HTTPOptions{AllowInsecureHTTP: *insecure})
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{
+		Addr:              *listen,
+		Handler:           hp,
+		ReadHeaderTimeout: 10 * time.Second,
+		// No write timeout: responses may be long-lived SSE streams.
+	}
+	fmt.Fprintf(stdout, "RuntimeX MCP proxy on http://%s -> %s (%d pinned tool(s))\n", *listen, *upstream, len(pins.Tools))
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt)
+	select {
+	case err := <-errCh:
+		return err
+	case <-stop:
+		return srv.Close()
+	}
 }

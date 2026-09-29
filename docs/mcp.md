@@ -76,6 +76,46 @@ The key comes only from `RUNTIMEX_KEY`. Stdout carries the protocol and nothing
 else; RuntimeX's diagnostics (refusals, hidden tools, withheld results) go to
 stderr.
 
+## Remote MCP servers (Streamable HTTP)
+
+For a server reached over HTTP instead of launched locally:
+
+```bash
+RUNTIMEX_KEY=rtx_dp_… runtimex mcp http -listen 127.0.0.1:9001 \
+  -upstream https://mcp.example.com/mcp -pins wallet-pins.json -tool wallet \
+  -url https://runtimex.internal:8080
+```
+
+Point your MCP client at `http://127.0.0.1:9001/mcp` instead of the server. The
+same controls apply, plus:
+
+- **Streams are mediated too.** Responses may be JSON or Server-Sent Events;
+  tool lists are filtered and results screened event by event, with event ids,
+  names and keep-alives preserved (resumption keeps working).
+- **Per-session state.** Verified tools and in-flight requests are tracked per
+  `Mcp-Session-Id`: one session's verified tool list never approves calls in
+  another. Decisions use RuntimeX session `mcp-http:<session id>`.
+- **DNS-rebinding defence.** A request whose `Origin` is not loopback is refused
+  (`403`), as the MCP transport spec requires of local servers.
+- **Loopback only.** Whoever can reach the proxy acts with your RuntimeX key,
+  so it refuses any non-loopback listen address.
+- **Batches** containing `tools/*` requests are refused (MCP removed batching);
+  other batches pass through.
+- The client's own `Authorization` header is passed to the MCP server
+  unchanged — authenticating to the server remains the client's business.
+- `pin` currently launches stdio servers only; pin an HTTP server's tools by
+  running its stdio build, or write the pin file from its reviewed `tools/list`.
+
+## Poisoned tool results taint the session
+
+A tool result is content the agent reads. If a result carries prompt-injection
+indicators, the proxy reports it to RuntimeX **before** the client receives it,
+so the session is tainted before the model chooses its next tool call. Later
+high-sensitivity calls in that session then need approval (see
+[injection.md](injection.md)). The result itself is still delivered — RuntimeX
+gates what the model can *do*, not what it can *read* — unless it contains a
+secret or card number, which is withheld.
+
 ## When the server changes
 
 If the server updates a tool's description or schema, the proxy hides it and
@@ -85,6 +125,6 @@ re-run `runtimex mcp pin`, and re-register the manifest if operations changed.
 ## Limits
 
 - The proxy mediates `tools/*`. Resources and prompts pass through unmediated.
-- It covers stdio servers. HTTP/SSE MCP transports are not yet proxied.
+- Stdio and Streamable HTTP servers are covered; the older HTTP+SSE transport (two endpoints) is not.
 - Pinning proves a definition is the one you reviewed; it cannot tell you the
   reviewed definition is benign. Read it.

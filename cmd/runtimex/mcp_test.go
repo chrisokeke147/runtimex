@@ -284,3 +284,16 @@ func TestMCPRunRequiresKeyAndPins(t *testing.T) {
 		t.Error("run started without a server command")
 	}
 }
+
+func TestMCPHTTPServesLoopbackOnly(t *testing.T) {
+	var out, errOut bytes.Buffer
+	t.Setenv("RUNTIMEX_KEY", "rtx_dp_test")
+	err := cmdMCP([]string{"http", "-listen", "0.0.0.0:9001", "-upstream", "https://mcp.example/mcp",
+		"-pins", "p.json", "-tool", "w"}, nil, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "loopback only") {
+		t.Fatalf("err = %v, want a loopback-only refusal", err)
+	}
+	if err := cmdMCP([]string{"http", "-pins", "p.json", "-tool", "w"}, nil, &out, &errOut); err == nil {
+		t.Error("started without an upstream")
+	}
+}

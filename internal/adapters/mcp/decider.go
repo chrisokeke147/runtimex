@@ -31,7 +31,11 @@ func (v Verdict) Permits() bool {
 
 // Decider asks RuntimeX for a decision on one tool call.
 type Decider interface {
-	Decide(ctx context.Context, tool, operation string, args json.RawMessage) (Verdict, error)
+	// Decide authorizes one tool call in a RuntimeX session.
+	Decide(ctx context.Context, session, tool, operation string, args json.RawMessage) (Verdict, error)
+	// Inspect reports content the agent read (a tool result) so injection
+	// indicators taint the session before its next decision.
+	Inspect(ctx context.Context, session, uri, text string) error
 }
 
 // HTTPDecider calls a RuntimeX gateway's /v1/decide.
@@ -69,9 +73,55 @@ type decideWire struct {
 	} `json:"approval"`
 }
 
+// sessionOr uses the per-call session when there is one, else the configured one.
+func (d HTTPDecider) sessionOr(s string) string {
+	if s != "" {
+		return s
+	}
+	return d.Session
+}
+
+func (d HTTPDecider) client() *http.Client {
+	if d.Client != nil {
+		return d.Client
+	}
+	return &http.Client{Timeout: 10 * time.Second}
+}
+
+// Inspect implements Decider by posting the content to /v1/inspect.
+func (d HTTPDecider) Inspect(ctx context.Context, session, uri, text string) error {
+	session = d.sessionOr(session)
+	if session == "" && d.Subject == "" {
+		return errors.New("mcp: no session or subject to attach findings to")
+	}
+	raw, err := json.Marshal(map[string]any{
+		"session": session, "subject_id": d.Subject,
+		"sources": []map[string]string{{"uri": uri, "kind": "mcp.result", "text": text}},
+	})
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(d.BaseURL, "/")+"/v1/inspect", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+d.Key)
+	resp, err := d.client().Do(req)
+	if err != nil {
+		return fmt.Errorf("mcp: RuntimeX unreachable: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("mcp: RuntimeX inspect returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // Decide implements Decider. Any failure to obtain a decision is an error, which
 // the proxy treats as fail-closed.
-func (d HTTPDecider) Decide(ctx context.Context, tool, operation string, args json.RawMessage) (Verdict, error) {
+func (d HTTPDecider) Decide(ctx context.Context, session, tool, operation string, args json.RawMessage) (Verdict, error) {
 	if len(bytes.TrimSpace(args)) == 0 {
 		args = json.RawMessage("{}")
 	}
@@ -80,7 +130,7 @@ func (d HTTPDecider) Decide(ctx context.Context, tool, operation string, args js
 		"operation":  operation,
 		"parameters": args,
 		"subject_id": d.Subject,
-		"session":    d.Session,
+		"session":    d.sessionOr(session),
 	}
 	if d.UntrustedContext {
 		body["sources"] = []map[string]any{{"uri": "mcp://" + d.Server, "kind": "mcp.agent", "untrusted": true}}
@@ -96,11 +146,7 @@ func (d HTTPDecider) Decide(ctx context.Context, tool, operation string, args js
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+d.Key)
 
-	client := d.Client
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-	resp, err := client.Do(req)
+	resp, err := d.client().Do(req)
 	if err != nil {
 		return Verdict{}, fmt.Errorf("mcp: RuntimeX unreachable: %w", err)
 	}

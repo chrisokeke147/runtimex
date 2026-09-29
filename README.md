@@ -98,7 +98,7 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | MCP proxy (manifest pinning, per-call authorization, result screening) | ✅ [`runtimex mcp`](docs/mcp.md) |
 | Operator dashboard (read-only, over the evidence log) | ✅ `runtimex dashboard` |
 | Prompt-injection detection: deterministic + async semantic, session taint (`/v1/inspect`) | ✅ [signal, not a verdict](docs/injection.md) |
-| HTTP (Streamable) MCP transport | ⬜ |
+| MCP over Streamable HTTP (SSE-aware, per-session, DNS-rebinding defence) | ✅ `runtimex mcp http` |
 
 ### Enforcement is per tool
 
