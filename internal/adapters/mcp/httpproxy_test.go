@@ -310,3 +310,31 @@ func resultTextMap(m map[string]any) (string, bool) {
 	isErr, _ := r["isError"].(bool)
 	return r["content"].([]any)[0].(map[string]any)["text"].(string), isErr
 }
+
+func TestHTTPResponsesForbidSniffing(t *testing.T) {
+	srv := &fakeHTTPServer{tools: []Tool{transferTool}}
+	front := httpProxyFor(t, srv, pinsFor(t, transferTool), allow())
+	_, resp := call(t, front, "s", nil, 1, "tools/list", map[string]any{})
+	if resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("proxy responses may be sniffed by a browser")
+	}
+	_, refused := call(t, front, "s", nil, 2, "tools/call", map[string]any{"name": "nope"})
+	if refused.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("proxy-generated replies may be sniffed by a browser")
+	}
+}
+
+// A client-supplied method never reaches the upstream verbatim.
+func TestHTTPUnsupportedMethodRefused(t *testing.T) {
+	srv := &fakeHTTPServer{}
+	front := httpProxyFor(t, srv, pinsFor(t), allow())
+	req, _ := http.NewRequest("PUT", front.URL, strings.NewReader("{}"))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("PUT: HTTP %d, want 405", resp.StatusCode)
+	}
+}

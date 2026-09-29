@@ -165,6 +165,9 @@ func originAllowed(r *http.Request) bool {
 
 // ServeHTTP implements the proxy endpoint.
 func (h *HTTPProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Every response is a protocol payload (JSON or SSE), never a page: forbid
+	// browsers from sniffing any of it as HTML.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if !originAllowed(r) {
 		http.Error(w, "origin not allowed", http.StatusForbidden)
 		return
@@ -218,7 +221,7 @@ func (h *HTTPProxy) post(w http.ResponseWriter, r *http.Request, sid string) {
 	forward, reply := h.core.fromClient(r.Context(), st, trimmed)
 	if reply != nil {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(reply)
+		_, _ = w.Write(reply) // #nosec G705 -- proxy-generated JSON-RPC, application/json + nosniff
 		return
 	}
 	h.relay(w, r, sid, forward)
@@ -231,7 +234,17 @@ func (h *HTTPProxy) relay(w http.ResponseWriter, r *http.Request, sid string, bo
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
-	req, err := http.NewRequestWithContext(r.Context(), r.Method, h.upstream, rd)
+	// The method is re-derived from a fixed set rather than copied from the
+	// client, and the destination is the operator-configured upstream: a client
+	// controls the payload, never where it goes.
+	method := http.MethodPost
+	switch r.Method {
+	case http.MethodGet:
+		method = http.MethodGet
+	case http.MethodDelete:
+		method = http.MethodDelete
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, h.upstream, rd)
 	if err != nil {
 		http.Error(w, "bad upstream request", http.StatusBadGateway)
 		return
@@ -241,7 +254,7 @@ func (h *HTTPProxy) relay(w http.ResponseWriter, r *http.Request, sid string, bo
 			req.Header.Set(k, v)
 		}
 	}
-	resp, err := h.client.Do(req)
+	resp, err := h.client.Do(req) // #nosec G704 -- destination is the fixed, validated upstream; redirects are refused
 	if err != nil {
 		h.core.logf("upstream unreachable: %v", err)
 		http.Error(w, "upstream MCP server unreachable", http.StatusBadGateway)
@@ -274,7 +287,7 @@ func (h *HTTPProxy) relay(w http.ResponseWriter, r *http.Request, sid string, bo
 		out := h.mediateServerJSON(r.Context(), st, data)
 		w.Header().Del("Content-Length")
 		w.WriteHeader(resp.StatusCode)
-		_, _ = w.Write(out)
+		_, _ = w.Write(out) // #nosec G705 -- mediated JSON-RPC from the upstream, application/json + nosniff
 	default:
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.Copy(w, io.LimitReader(resp.Body, MaxMessageBytes))
