@@ -147,6 +147,10 @@ vocabulary in the engine; no direct printing from the enforcement path.
 - [Configuration and provisioning](docs/configuration.md) — every key and setting you supply
 - [TRY policy pack](docs/try-policy-pack.md)
 
+## Reporting a vulnerability
+
+Please report security issues privately, not in public issues. See [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 Licensed under the Apache License 2.0. See LICENSE and NOTICE. Copyright 2026 Novapath Technologies Limited.
