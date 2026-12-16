@@ -2,7 +2,7 @@
   "name": "@runtimex/sdk",
   "version": "0.1.0",
   "description": "The authorization and accountability layer for consequential AI actions.",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "private": false,
   "type": "module",
   "exports": {

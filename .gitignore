@@ -36,3 +36,7 @@ out/
 .DS_Store
 .idea/
 .vscode/
+
+# Internal notes — kept outside the repo (RuntimeX-private-notes)
+/RuntimeX Master prompt.txt
+/CLAUDE.md.txt

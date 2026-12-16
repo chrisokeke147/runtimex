@@ -149,4 +149,4 @@ vocabulary in the engine; no direct printing from the enforcement path.
 
 ## Licence
 
-Not yet determined. This repository is private pending that decision.
+Licensed under the Apache License 2.0. See LICENSE and NOTICE. Copyright 2026 Novapath Technologies Limited.

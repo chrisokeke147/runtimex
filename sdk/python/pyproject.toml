@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "The authorization and accountability layer for consequential AI actions."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { text = "Proprietary" }
+license = "Apache-2.0"
 authors = [{ name = "RuntimeX" }]
 keywords = ["ai", "agents", "security", "authorization", "mcp", "runtime"]
 classifiers = [
