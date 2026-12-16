@@ -30,8 +30,8 @@ outside the engine.
 | 5 | `wallet-absolute-ceiling` | deny |
 | 10 | `rider-no-withdrawal` | deny |
 | 15 | `untrusted-content-gates-sensitive-actions` (core pack) | require_approval |
-| 20 | `driver-withdrawal-requires-approval` | require_approval |
-| 30 | `approved-withdrawal-constraints` | allow_with_obligations |
+| 20 | `driver-withdrawal-requires-approval` (withdraw and transfer) | require_approval |
+| 30 | `approved-withdrawal-constraints` (withdraw and transfer) | allow_with_obligations |
 
 ### Identity anchoring, enforced rather than assumed
 
@@ -67,6 +67,14 @@ amount the answer is no, not "ask someone".
 An approval gate alone would let a socially-engineered or coerced driver approve
 an arbitrarily large transfer. Approval is a control against *mistaken* and
 *hijacked* actions; it is not a control against a compromised human.
+
+### Transfers are gated like withdrawals
+
+A driver `transfer` moves money out of the wallet as irreversibly as a
+`withdraw`, so both operations share the approval rule and the post-approval
+constraints. Earlier versions of the pack gated only `withdraw`, which left
+`transfer` as an ungated route round the approval in a clean session.
+`TestDriverTransferRequiresApproval` pins this.
 
 ### Approval keyed to the payload
 

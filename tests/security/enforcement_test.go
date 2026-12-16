@@ -704,3 +704,49 @@ func TestClassificationDoesNotLeakSecretToEvidence(t *testing.T) {
 		t.Error("the detected secret value leaked into the evidence log")
 	}
 }
+
+// A driver transfer moves money out of the wallet as irreversibly as a
+// withdrawal, so it is gated the same way: approval first, then the same cap
+// and redaction once approved. Without this, transfer would be the ungated
+// route round the withdrawal approval.
+func TestDriverTransferRequiresApproval(t *testing.T) {
+	e := newEnv(t)
+	const params = `{"amount_minor":60000000,"currency":"NGN","account_number":"0123456789"}`
+
+	ac := e.contract(t, agentKey, driverID, "transfer", params)
+	out := e.decide(t, ac)
+	if out.Decision.Verdict != decision.VerdictRequireApproval {
+		t.Fatalf("unapproved driver transfer: verdict = %s, want REQUIRE_APPROVAL", out.Decision.Verdict)
+	}
+
+	e.approvals.Approve(tenantTry, ac.ParametersHash)
+	out = e.decide(t, e.contract(t, agentKey, driverID, "transfer", params))
+	if out.Decision.Verdict != decision.VerdictAllowWithObligations {
+		t.Fatalf("approved driver transfer: verdict = %s, want ALLOW_WITH_OBLIGATIONS", out.Decision.Verdict)
+	}
+	var capped, redacted bool
+	for _, o := range out.Decision.Obligations {
+		switch o.Kind {
+		case decision.ObligationConstrainParameter:
+			capped = o.Path == "params.amount_minor" && o.Max == 50000000
+		case decision.ObligationRedact:
+			for _, p := range o.Paths {
+				redacted = redacted || p == "params.account_number"
+			}
+		}
+	}
+	if !capped || !redacted {
+		t.Fatalf("approved transfer obligations %+v: want the 500,000.00 cap and account redaction", out.Decision.Obligations)
+	}
+	e.verifyChain()
+}
+
+// Riders still cannot transfer at all; the approval gate does not open a path.
+func TestRiderTransferDenied(t *testing.T) {
+	e := newEnv(t)
+	ac := e.contract(t, agentKey, riderID, "transfer", `{"amount_minor":1000,"currency":"NGN"}`)
+	e.approvals.Approve(tenantTry, ac.ParametersHash)
+	if out := e.decide(t, ac); out.Decision.Verdict != decision.VerdictDeny {
+		t.Fatalf("rider transfer: verdict = %s, want DENY even with approval", out.Decision.Verdict)
+	}
+}

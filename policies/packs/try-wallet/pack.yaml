@@ -55,18 +55,23 @@ rules:
     reason: Riders hold no withdrawal capability
 
   # ---------------------------------------------------------------------------
-  # Driver withdrawals always require out-of-band confirmation.
+  # Driver withdrawals and transfers always require out-of-band confirmation.
+  #
+  # Both move money out of the driver's wallet irreversibly, so both get the
+  # same gate: a transfer must not be the ungated route round the withdrawal
+  # approval.
   #
   # approval.granted is RuntimeX-derived, never caller-supplied, so the rule
   # stops matching only once a real approval has been recorded against this
-  # exact action. Re-evaluation after approval then falls through to ALLOW.
+  # exact action. Re-evaluation after approval then falls through to the
+  # constraints below.
   # ---------------------------------------------------------------------------
   - name: driver-withdrawal-requires-approval
     priority: 20
     effect: require_approval
     match:
       tools: ["wallet"]
-      operations: ["withdraw"]
+      operations: ["withdraw", "transfer"]
     when:
       all:
         - { field: subject.role, op: eq, value: driver }
@@ -77,7 +82,7 @@ rules:
       timeout: 180s
       on_timeout: deny
       require_reauth: true
-    reason: Driver withdrawal requires out-of-band confirmation
+    reason: Driver withdrawal or transfer requires out-of-band confirmation
 
   # ---------------------------------------------------------------------------
   # A hard ceiling that no approval can lift.
@@ -98,21 +103,21 @@ rules:
     reason: Amount exceeds the absolute per-transaction ceiling
 
   # ---------------------------------------------------------------------------
-  # Approved withdrawals are still capped and still redact the destination
-  # account from anything RuntimeX forwards or records.
+  # Approved withdrawals and transfers are still capped and still redact the
+  # destination account from anything RuntimeX forwards or records.
   # ---------------------------------------------------------------------------
   - name: approved-withdrawal-constraints
     priority: 30
     effect: allow_with_obligations
     match:
       tools: ["wallet"]
-      operations: ["withdraw"]
+      operations: ["withdraw", "transfer"]
     when:
       all:
         - { field: approval.granted, op: eq, value: true }
     obligations:
       - constrain: { field: params.amount_minor, max: 50000000 }
-        reason: Per-transaction ceiling for approved withdrawals
+        reason: Per-transaction ceiling for approved withdrawals and transfers
       - redact: ["params.account_number"]
         reason: Destination account is not retained in decision evidence
-    reason: Approved withdrawal proceeds under constraints
+    reason: Approved withdrawal or transfer proceeds under constraints
