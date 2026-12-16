@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 )
 
 func encode(t *testing.T, m map[string]any) string {

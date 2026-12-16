@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 func repoFile(t *testing.T, rel string) []byte {

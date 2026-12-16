@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
 )
 
 // PendingApprovalStore is the durable implementation of approvals.PendingStore.

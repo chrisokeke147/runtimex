@@ -22,9 +22,9 @@
 package risk
 
 import (
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 // Signal weights. Each is capped by construction, so no single signal can

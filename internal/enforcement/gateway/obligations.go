@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
 )
 
 // rebuildContract returns a copy of ac carrying the transformed parameters.

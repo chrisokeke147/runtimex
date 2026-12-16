@@ -33,8 +33,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 	"github.com/redis/go-redis/v9"
-	"github.com/runtimex/runtimex/internal/core/principal"
 )
 
 // keyPrefix namespaces replay keys so the cache can share a Redis with other

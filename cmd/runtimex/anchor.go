@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/s3anchor"
-	"github.com/runtimex/runtimex/internal/enforcement/evidence"
+	"github.com/chrisokeke147/runtimex/internal/adapters/s3anchor"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/evidence"
 )
 
 // cmdAnchor publishes external anchors committing to the current evidence chain.

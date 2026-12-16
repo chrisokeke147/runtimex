@@ -7,11 +7,11 @@ import (
 	"testing"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/chrisokeke147/runtimex/internal/adapters/redistaint"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/pdp"
 	"github.com/redis/go-redis/v9"
-	"github.com/runtimex/runtimex/internal/adapters/redistaint"
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
-	"github.com/runtimex/runtimex/internal/enforcement/pdp"
 )
 
 // sharedTaintGateway is one gateway instance wired to a shared Redis taint

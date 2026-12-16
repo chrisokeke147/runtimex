@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 
 	_ "modernc.org/sqlite"
 )

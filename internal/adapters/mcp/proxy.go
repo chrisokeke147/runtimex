@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/runtimex/runtimex/internal/enforcement/obligations"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/obligations"
 )
 
 // MaxMessageBytes bounds one JSON-RPC message. MCP stdio messages are

@@ -26,9 +26,9 @@ package tools
 import (
 	"errors"
 	"fmt"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 // ResolutionError reports why an action could not be resolved to a permitted

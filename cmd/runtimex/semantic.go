@@ -7,8 +7,8 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/runtimex/runtimex/internal/adapters/semanticdetect"
-	"github.com/runtimex/runtimex/internal/enforcement/semantic"
+	"github.com/chrisokeke147/runtimex/internal/adapters/semanticdetect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/semantic"
 )
 
 // buildSemantic starts the asynchronous semantic screener when a classifier is

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
 )
 
 // ---- a fake MCP server ------------------------------------------------------------

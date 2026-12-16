@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 )
 
 // Finding is one flagged piece of content.

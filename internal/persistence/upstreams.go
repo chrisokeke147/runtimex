@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 )
 
 // UpstreamConfig is where an enrolled tool's authorized actions are sent. It is

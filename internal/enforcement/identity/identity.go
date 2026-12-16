@@ -36,7 +36,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 )
 
 // ErrUnauthenticated reports that no valid credential was presented.

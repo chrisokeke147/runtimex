@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"github.com/runtimex/runtimex/internal/enforcement/policy"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/policy"
 )
 
 // cmdPolicy compiles and lints policy packs.

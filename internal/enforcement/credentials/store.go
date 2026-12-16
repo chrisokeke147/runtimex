@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 )
 
 // ErrNoSecret reports that RuntimeX holds no brokered credential for a tool.

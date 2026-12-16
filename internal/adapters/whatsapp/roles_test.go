@@ -6,10 +6,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
 )
 
 // fanoutTransport records every message, by recipient.

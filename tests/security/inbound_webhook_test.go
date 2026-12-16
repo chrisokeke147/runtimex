@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
 )
 
 // inboundEnv wires the gateway with the approvals Manager and the WhatsApp

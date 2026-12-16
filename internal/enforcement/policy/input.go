@@ -7,8 +7,8 @@ import (
 
 	"github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/types"
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 // Input is everything a policy may read about one attempted action.

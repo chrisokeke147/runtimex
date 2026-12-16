@@ -47,8 +47,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
 )
 
 // Defaults applied when a Config leaves them unset.

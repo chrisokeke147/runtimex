@@ -33,9 +33,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/taint"
 	"github.com/redis/go-redis/v9"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/taint"
 )
 
 // keyPrefix namespaces taint keys in a shared Redis.

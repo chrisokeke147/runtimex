@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 	"gopkg.in/yaml.v3"
 )
 

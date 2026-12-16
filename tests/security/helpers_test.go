@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
 )
 
 // brokerFor returns the P0 credential broker.

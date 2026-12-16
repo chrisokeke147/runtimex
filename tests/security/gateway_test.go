@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
 )
 
 // newGateway wires the real HTTP server over the real PDP.

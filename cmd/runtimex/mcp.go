@@ -19,8 +19,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/mcp"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/adapters/mcp"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
 )
 
 // cmdMCP runs RuntimeX as a Model Context Protocol proxy in front of an MCP

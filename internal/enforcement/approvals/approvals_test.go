@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
 )
 
 // recordingChannel captures deliveries and reports its name.

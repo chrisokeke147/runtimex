@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
-	"github.com/runtimex/runtimex/internal/enforcement/obligations"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/obligations"
 )
 
 // executeResponse is what a successful enforced call returns.

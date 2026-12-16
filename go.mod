@@ -1,4 +1,4 @@
-module github.com/runtimex/runtimex
+module github.com/chrisokeke147/runtimex
 
 go 1.26.5
 

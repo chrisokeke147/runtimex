@@ -4,10 +4,10 @@ import (
 	"log/slog"
 	"sync"
 
-	"github.com/runtimex/runtimex/internal/adapters/httpupstream"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/adapters/httpupstream"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 )
 
 // dbUpstreams resolves a tenant's tool to an HTTP upstream from the endpoint

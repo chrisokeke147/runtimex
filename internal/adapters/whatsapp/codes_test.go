@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
 )
 
 func deliver(t *testing.T, ch *whatsapp.Channel, tr *recordingTransport, id string) string {

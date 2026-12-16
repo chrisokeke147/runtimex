@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 )
 
 // Verdict is what the proxy needs from a RuntimeX decision.

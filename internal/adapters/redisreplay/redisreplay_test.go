@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/chrisokeke147/runtimex/internal/adapters/redisreplay"
 	"github.com/redis/go-redis/v9"
-	"github.com/runtimex/runtimex/internal/adapters/redisreplay"
 )
 
 func newCache(t *testing.T, opts ...redisreplay.Option) (*redisreplay.Cache, *miniredis.Miniredis) {

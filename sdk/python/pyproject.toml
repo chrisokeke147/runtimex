@@ -24,8 +24,8 @@ dependencies = []
 dev = ["pytest>=7"]
 
 [project.urls]
-Homepage = "https://github.com/runtimex/runtimex"
-Documentation = "https://github.com/runtimex/runtimex/tree/main/docs"
+Homepage = "https://github.com/chrisokeke147/runtimex"
+Documentation = "https://github.com/chrisokeke147/runtimex/tree/main/docs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/runtimex"]

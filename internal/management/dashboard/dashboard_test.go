@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/evidence"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/management/dashboard"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/evidence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/management/dashboard"
 )
 
 const (

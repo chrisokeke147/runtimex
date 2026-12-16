@@ -3,8 +3,8 @@ package identity_test
 import (
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
 )
 
 func TestContactResolvesRegisteredSubject(t *testing.T) {

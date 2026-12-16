@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
 )
 
 // Secret-shaped test values are assembled at runtime so the literal patterns

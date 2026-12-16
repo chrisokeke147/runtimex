@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
-	"github.com/runtimex/runtimex/internal/enforcement/semantic"
-	"github.com/runtimex/runtimex/internal/enforcement/taint"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/semantic"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/taint"
 )
 
 // TaintMarker records flagged content against a session or subject

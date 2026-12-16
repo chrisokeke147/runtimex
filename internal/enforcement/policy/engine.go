@@ -9,7 +9,7 @@ import (
 
 	"github.com/cedar-policy/cedar-go"
 	"github.com/cedar-policy/cedar-go/types"
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 )
 
 // Engine evaluates a compiled policy bundle.

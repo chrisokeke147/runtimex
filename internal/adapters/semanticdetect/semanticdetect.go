@@ -31,7 +31,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/runtimex/runtimex/internal/enforcement/semantic"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/semantic"
 )
 
 // Defaults.

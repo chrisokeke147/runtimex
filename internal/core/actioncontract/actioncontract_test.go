@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 const testNonce = "n0nce-0123456789abcdef"

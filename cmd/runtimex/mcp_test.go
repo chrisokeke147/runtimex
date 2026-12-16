@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/mcp"
+	"github.com/chrisokeke147/runtimex/internal/adapters/mcp"
 )
 
 // TestMain lets this test binary act as an MCP server subprocess, so the mcp

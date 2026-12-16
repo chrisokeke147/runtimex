@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
 )
 
 // Classification strings. These are the values that reach policy conditions and

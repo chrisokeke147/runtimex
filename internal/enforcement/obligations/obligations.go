@@ -13,7 +13,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 )
 
 // ParamPrefix is stripped from obligation paths before they are applied. Policy

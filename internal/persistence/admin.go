@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
 )
 
 // This file holds the control-plane operations `runtimex admin` needs beyond

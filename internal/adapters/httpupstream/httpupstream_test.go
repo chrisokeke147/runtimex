@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/httpupstream"
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/adapters/httpupstream"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
 )
 
 const cred = "brokered-secret-value"

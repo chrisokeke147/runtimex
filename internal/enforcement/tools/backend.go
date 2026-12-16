@@ -3,8 +3,8 @@ package tools
 import (
 	"sync"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 // Backend is the storage behind a Registry.

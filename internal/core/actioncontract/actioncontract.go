@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
 )
 
 // MaxTTL bounds how long an ActionContract remains valid.

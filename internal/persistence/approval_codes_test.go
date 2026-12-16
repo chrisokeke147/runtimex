@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 )
 
 // The durable store satisfies the adapter's interface structurally.

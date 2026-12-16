@@ -4,7 +4,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
 )
 
 // handleInbound receives a human's reply on a delivery channel and resolves the

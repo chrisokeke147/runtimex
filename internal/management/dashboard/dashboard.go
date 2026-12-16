@@ -29,8 +29,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/enforcement/evidence"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/evidence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
 )
 
 //go:embed static

@@ -5,9 +5,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
 )
 
 // Fictional numbers (NANP 555-01xx). The same subject id exists in two tenants

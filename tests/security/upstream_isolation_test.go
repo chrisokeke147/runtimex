@@ -6,9 +6,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
 )
 
 // tenantUpstreams routes by tenant, as the production resolver does.

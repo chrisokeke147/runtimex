@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 )
 
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }

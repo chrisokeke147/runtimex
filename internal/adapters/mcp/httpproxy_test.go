@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
 )
 
 // fakeHTTPServer is a Streamable-HTTP MCP server: JSON responses, except

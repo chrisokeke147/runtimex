@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/gateway"
-	"github.com/runtimex/runtimex/internal/enforcement/inspect"
-	"github.com/runtimex/runtimex/internal/enforcement/pdp"
-	"github.com/runtimex/runtimex/internal/enforcement/taint"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/gateway"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/inspect"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/pdp"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/taint"
 )
 
 // taintedGateway is the production wiring: one taint store shared by the PDP

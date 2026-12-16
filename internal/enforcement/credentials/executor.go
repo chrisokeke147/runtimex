@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
 )
 
 // ErrCapabilityInvalid reports that a capability was presented for the wrong

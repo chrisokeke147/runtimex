@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/chrisokeke147/runtimex/internal/adapters/redistaint"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/taint"
 	"github.com/redis/go-redis/v9"
-	"github.com/runtimex/runtimex/internal/adapters/redistaint"
-	"github.com/runtimex/runtimex/internal/enforcement/taint"
 )
 
 func newStore(t *testing.T, opts ...redistaint.Option) (*redistaint.Store, *miniredis.Miniredis, *redis.Client) {

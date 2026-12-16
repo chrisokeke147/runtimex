@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 )
 
 func sampleRequest(id string) approvals.Request {

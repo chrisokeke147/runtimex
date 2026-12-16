@@ -6,10 +6,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/adapters/whatsapp"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/enforcement/approvals"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/adapters/whatsapp"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/approvals"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
 )
 
 type inbox struct {

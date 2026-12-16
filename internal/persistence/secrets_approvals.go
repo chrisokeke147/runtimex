@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/enforcement/credentials"
-	"github.com/runtimex/runtimex/internal/enforcement/pdp"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/credentials"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/pdp"
 )
 
 // ---------------------------------------------------------------------------

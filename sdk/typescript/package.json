@@ -23,7 +23,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit false --emitDeclarationOnly"
   },
   "keywords": ["ai", "agents", "security", "authorization", "mcp", "runtime"],
-  "homepage": "https://github.com/runtimex/runtimex",
+  "homepage": "https://github.com/chrisokeke147/runtimex",
   "dependencies": {},
   "devDependencies": {
     "typescript": "^5.7.0"

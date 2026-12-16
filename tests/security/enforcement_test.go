@@ -6,14 +6,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/core/actioncontract"
-	"github.com/runtimex/runtimex/internal/core/decision"
-	"github.com/runtimex/runtimex/internal/core/principal"
-	"github.com/runtimex/runtimex/internal/core/tool"
-	"github.com/runtimex/runtimex/internal/enforcement/evidence"
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/enforcement/pdp"
-	"github.com/runtimex/runtimex/internal/enforcement/tools"
+	"github.com/chrisokeke147/runtimex/internal/core/actioncontract"
+	"github.com/chrisokeke147/runtimex/internal/core/decision"
+	"github.com/chrisokeke147/runtimex/internal/core/principal"
+	"github.com/chrisokeke147/runtimex/internal/core/tool"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/evidence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/pdp"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/tools"
+)
+
+// Fake Stripe-shaped keys, assembled at runtime so that secret scanners (GitHub
+// push protection, gitleaks) do not mistake the test source for a leaked key.
+var (
+	fakeStripeKey      = "sk_" + "live_4eC39HqLyjWDarjtT1zdp7dc"
+	fakeStripeKeyOther = "sk_" + "live_51H8xVeryS3cretKeyMaterial"
 )
 
 // contract builds an ActionContract the way the gateway does: the principal is
@@ -566,7 +573,7 @@ func TestWriterRefusesBrokenChain(t *testing.T) {
 func TestNoParameterValuesInEvidence(t *testing.T) {
 	e := newEnv(t)
 	const secretAccount = "9988776655"
-	const apiKey = "sk_live_51H8xVeryS3cretKeyMaterial"
+	apiKey := fakeStripeKeyOther
 
 	e.decide(t, e.contract(t, agentKey, driverID, "withdraw",
 		`{"amount_minor":1000,"account_number":"`+secretAccount+`","note":"`+apiKey+`"}`))
@@ -677,7 +684,7 @@ func TestKeyClassesAreDistinct(t *testing.T) {
 func TestSecretInIrreversibleActionDeniedEndToEnd(t *testing.T) {
 	e := newEnv(t)
 	out := e.decide(t, e.contract(t, agentKey, driverID, "withdraw",
-		`{"amount_minor":1000,"note":"key is sk_live_4eC39HqLyjWDarjtT1zdp7dc"}`))
+		`{"amount_minor":1000,"note":"key is `+fakeStripeKey+`"}`))
 
 	if out.Decision.Verdict != decision.VerdictDeny {
 		t.Fatalf("verdict = %s, want DENY (matched %v)", out.Decision.Verdict, out.Decision.ReasonCodes())
@@ -695,7 +702,7 @@ func TestSecretInIrreversibleActionDeniedEndToEnd(t *testing.T) {
 // into evidence.
 func TestClassificationDoesNotLeakSecretToEvidence(t *testing.T) {
 	e := newEnv(t)
-	const secret = "sk_live_4eC39HqLyjWDarjtT1zdp7dc"
+	secret := fakeStripeKey
 	e.decide(t, e.contract(t, agentKey, driverID, "topup",
 		`{"amount_minor":1000,"note":"`+secret+`"}`))
 

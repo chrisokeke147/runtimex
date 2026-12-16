@@ -11,9 +11,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/management/dashboard"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/management/dashboard"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 )
 
 // cmdDashboard serves the read-only operator dashboard over the evidence log.

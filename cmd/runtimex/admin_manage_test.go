@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/runtimex/runtimex/internal/enforcement/identity"
-	"github.com/runtimex/runtimex/internal/enforcement/tools"
-	"github.com/runtimex/runtimex/internal/persistence"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/identity"
+	"github.com/chrisokeke147/runtimex/internal/enforcement/tools"
+	"github.com/chrisokeke147/runtimex/internal/persistence"
 
 	_ "modernc.org/sqlite"
 )
