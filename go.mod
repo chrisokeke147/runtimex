@@ -2,6 +2,8 @@ module github.com/runtimex/runtimex
 
 go 1.26.5
 
+toolchain go1.26.12
+
 require (
 	github.com/alicebob/miniredis/v2 v2.38.0
 	github.com/cedar-policy/cedar-go v1.8.0

@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  GO_VERSION: "1.26"
+  GO_VERSION: "1.26.12" # patch level pinned: 1.26.12 fixes GO-2026-7037/7049/7051/7052 in net/http
 
 jobs:
   build-test:
@@ -44,13 +44,24 @@ jobs:
         run: go tool cover -func=coverage.out | tail -1
 
   python-sdk:
-    name: Python SDK
-    runs-on: ubuntu-latest
+    name: Python SDK (${{ matrix.python }})
+    # The SDK supports Python 3.9+ (pyproject requires-python). Ubuntu 26.04
+    # runners no longer ship 3.9, so the oldest supported version is tested on
+    # 24.04, and the newest on the current image.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.9"
+            os: ubuntu-24.04
+          - python: "3.x"
+            os: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.9"
+          python-version: ${{ matrix.python }}
       - name: Test (no runtime deps; pytest only)
         working-directory: sdk/python
         run: |
