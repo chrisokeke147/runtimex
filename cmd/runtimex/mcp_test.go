@@ -297,3 +297,82 @@ func TestMCPHTTPServesLoopbackOnly(t *testing.T) {
 		t.Error("started without an upstream")
 	}
 }
+
+// httpMCPServer serves fakeMCPServer over Streamable HTTP, requiring a bearer
+// credential, so pinning a remote server is exercised end to end.
+func httpMCPServer(t *testing.T, credential string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != credential {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodPost {
+			return
+		}
+		var out bytes.Buffer
+		body, _ := io.ReadAll(r.Body)
+		fakeMCPServer(bytes.NewReader(append(body, '\n')), &out)
+		if out.Len() == 0 {
+			w.WriteHeader(http.StatusAccepted) // a notification
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(out.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestMCPPinRemoteServerMatchesLocalPins(t *testing.T) {
+	dir := t.TempDir()
+	local := filepath.Join(dir, "local.json")
+	var out, errOut bytes.Buffer
+	if err := cmdMCP(append([]string{"pin", "-pins", local, "-server", "wallet-mcp"}, serverCommand(t)...), nil, &out, &errOut); err != nil {
+		t.Fatalf("local pin: %v\n%s", err, errOut.String())
+	}
+
+	srv := httpMCPServer(t, "Bearer mcp-test-credential")
+	t.Setenv("RUNTIMEX_MCP_AUTH", "Bearer mcp-test-credential")
+	remote := filepath.Join(dir, "remote.json")
+	out.Reset()
+	args := []string{"pin", "-pins", remote, "-server", "wallet-mcp", "-upstream", srv.URL + "/mcp", "-allow-insecure-upstream"}
+	if err := cmdMCP(args, nil, &out, &errOut); err != nil {
+		t.Fatalf("remote pin: %v\n%s\n%s", err, out.String(), errOut.String())
+	}
+	lp, _ := mcp.LoadPins(local)
+	rp, err := mcp.LoadPins(remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rp.Tools) != 2 || rp.Tools["balance"] != lp.Tools["balance"] || rp.Tools["transfer"] != lp.Tools["transfer"] {
+		t.Fatalf("remote pins %+v differ from local pins %+v", rp.Tools, lp.Tools)
+	}
+	if strings.Contains(out.String()+errOut.String(), "mcp-test-credential") {
+		t.Error("the MCP server credential was printed")
+	}
+}
+
+func TestMCPPinRemoteNeedsCredential(t *testing.T) {
+	srv := httpMCPServer(t, "Bearer right")
+	t.Setenv("RUNTIMEX_MCP_AUTH", "")
+	var out, errOut bytes.Buffer
+	err := cmdMCP([]string{"pin", "-pins", filepath.Join(t.TempDir(), "p.json"), "-server", "s", "-upstream", srv.URL, "-allow-insecure-upstream"}, nil, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "RUNTIMEX_MCP_AUTH") {
+		t.Fatalf("err = %v, want a hint to set RUNTIMEX_MCP_AUTH", err)
+	}
+}
+
+func TestMCPPinNeedsExactlyOneSource(t *testing.T) {
+	pins := filepath.Join(t.TempDir(), "p.json")
+	var out, errOut bytes.Buffer
+	if err := cmdMCP([]string{"pin", "-pins", pins, "-server", "s"}, nil, &out, &errOut); err == nil {
+		t.Error("pin with neither a command nor -upstream succeeded")
+	}
+	if err := cmdMCP([]string{"pin", "-pins", pins, "-server", "s", "-upstream", "https://x/mcp", "--", "srv"}, nil, &out, &errOut); err == nil {
+		t.Error("pin with both a command and -upstream succeeded")
+	}
+	if err := cmdMCP([]string{"pin", "-pins", pins, "-server", "s", "-upstream", "http://example.com/mcp"}, nil, &out, &errOut); err == nil {
+		t.Error("pin accepted a plain-http remote server")
+	}
+}

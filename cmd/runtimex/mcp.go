@@ -14,7 +14,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 // server, or pins a server's reviewed tool definitions.
 //
 //	runtimex mcp pin  -pins pins.json -server NAME [-manifest-out tool.json] -- <server command...>
+//	runtimex mcp pin  -pins pins.json -server NAME -upstream https://host/mcp
 //	runtimex mcp run  -pins pins.json -tool NAME [-url URL] [-subject ID] -- <server command...>
 //
 // Point your MCP client (e.g. Claude Desktop) at `runtimex mcp run ... -- <your
@@ -62,6 +62,10 @@ const mcpUsage = `Put RuntimeX between an MCP client and an MCP server.
   runtimex mcp pin -pins pins.json -server NAME [-only a,b] [-manifest-out tool.json] -- <server command...>
       Launch the server, list its tools, print each with its digest, and pin them.
       Review the output: pinning approves exactly these definitions.
+
+  runtimex mcp pin -pins pins.json -server NAME -upstream https://host/mcp [-only a,b] [-manifest-out tool.json]
+      The same for a remote (Streamable HTTP) server. If it needs a credential, put
+      the full Authorization header value in RUNTIMEX_MCP_AUTH (e.g. "Bearer ...").
 
   runtimex mcp run -pins pins.json -tool NAME [-url URL] [-subject ID] [-trusted-context] -- <server command...>
       Proxy a session. Configure your MCP client to launch this instead of the server.
@@ -175,41 +179,45 @@ func mcpRun(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 // ---- pin ------------------------------------------------------------------------------
 
 func mcpPin(args []string, stdout, stderr io.Writer) error {
-	flagArgs, command, err := splitCommand(args)
-	if err != nil {
-		return err
+	flagArgs, command := args, []string(nil)
+	for i, a := range args {
+		if a == "--" {
+			flagArgs, command = args[:i], args[i+1:]
+			if len(command) == 0 {
+				return errors.New("mcp: no server command after --")
+			}
+			break
+		}
 	}
 	fs := newFlagSet("mcp pin", stderr)
 	pinsPath := fs.String("pins", "", "pin file to write (required)")
 	server := fs.String("server", "", "a name for this MCP server (required)")
 	only := fs.String("only", "", "comma-separated tools to pin (default: all listed)")
 	manifestOut := fs.String("manifest-out", "", "also write a draft RuntimeX tool manifest for `admin tool register`")
+	upstream := fs.String("upstream", "", "a remote MCP server's Streamable HTTP endpoint, instead of a server command after --")
+	insecure := fs.Bool("allow-insecure-upstream", false, "permit an http:// upstream on a loopback host, for development only")
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
 	if err := requireFlags("pins", *pinsPath, "server", *server); err != nil {
 		return err
 	}
+	switch {
+	case *upstream != "" && len(command) > 0:
+		return errors.New("mcp: give either -upstream or a server command after --, not both")
+	case *upstream == "" && len(command) == 0:
+		return errors.New("mcp: give the server command after --, e.g. -- npx my-mcp-server, or -upstream URL for a remote server")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	cmd, serverIn, serverOut, err := startServer(ctx, command, stderr)
-	if err != nil {
-		return err
+	var tools []mcp.Tool
+	var err error
+	if *upstream != "" {
+		tools, err = listRemoteTools(ctx, *upstream, *insecure)
+	} else {
+		tools, err = listLocalTools(ctx, command, stderr)
 	}
-	defer func() {
-		_ = serverIn.Close()
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
-		}
-	}()
-
-	tools, err := listTools(serverIn, bufio.NewReader(serverOut))
 	if err != nil {
 		return err
 	}
@@ -256,79 +264,36 @@ func mcpPin(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
-// listTools performs the MCP handshake and collects every page of tools/list.
-func listTools(in io.Writer, out *bufio.Reader) ([]mcp.Tool, error) {
-	send := func(v any) error {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		_, err = in.Write(append(b, '\n'))
-		return err
+// listLocalTools launches a stdio MCP server and lists its tools.
+func listLocalTools(ctx context.Context, command []string, stderr io.Writer) ([]mcp.Tool, error) {
+	cmd, serverIn, serverOut, err := startServer(ctx, command, stderr)
+	if err != nil {
+		return nil, err
 	}
-	await := func(id int) (json.RawMessage, error) {
-		for {
-			line, err := out.ReadBytes('\n')
-			if err != nil {
-				return nil, fmt.Errorf("mcp: server closed the connection: %w", err)
-			}
-			var m struct {
-				ID     json.RawMessage `json:"id"`
-				Result json.RawMessage `json:"result"`
-				Error  json.RawMessage `json:"error"`
-			}
-			if json.Unmarshal(line, &m) != nil || string(m.ID) != fmt.Sprint(id) {
-				continue // notifications, logs, other traffic
-			}
-			if len(m.Error) > 0 {
-				return nil, fmt.Errorf("mcp: server error: %s", m.Error)
-			}
-			return m.Result, nil
+	defer func() {
+		_ = serverIn.Close()
+		done := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
 		}
-	}
+	}()
+	return mcp.ListTools(ctx, &mcp.StdioClient{In: serverIn, Out: bufio.NewReader(serverOut)})
+}
 
-	if err := send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
-		"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
-		"clientInfo": map[string]any{"name": "runtimex-pin", "version": "1"},
-	}}); err != nil {
+// listRemoteTools lists a Streamable HTTP MCP server's tools. The server's own
+// credential, if it needs one, comes from RUNTIMEX_MCP_AUTH so it never appears
+// on a command line.
+func listRemoteTools(ctx context.Context, endpoint string, insecure bool) ([]mcp.Tool, error) {
+	c, err := mcp.NewHTTPClient(endpoint, os.Getenv("RUNTIMEX_MCP_AUTH"), insecure, nil)
+	if err != nil {
 		return nil, err
 	}
-	if _, err := await(1); err != nil {
-		return nil, err
-	}
-	if err := send(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"}); err != nil {
-		return nil, err
-	}
-
-	var tools []mcp.Tool
-	cursor := ""
-	for id := 2; id < 1000; id++ {
-		params := map[string]any{}
-		if cursor != "" {
-			params["cursor"] = cursor
-		}
-		if err := send(map[string]any{"jsonrpc": "2.0", "id": id, "method": "tools/list", "params": params}); err != nil {
-			return nil, err
-		}
-		res, err := await(id)
-		if err != nil {
-			return nil, err
-		}
-		var page struct {
-			Tools      []mcp.Tool `json:"tools"`
-			NextCursor string     `json:"nextCursor"`
-		}
-		if err := json.Unmarshal(res, &page); err != nil {
-			return nil, fmt.Errorf("mcp: unreadable tools/list result: %w", err)
-		}
-		tools = append(tools, page.Tools...)
-		if page.NextCursor == "" {
-			break
-		}
-		cursor = page.NextCursor
-	}
-	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
-	return tools, nil
+	defer c.Close(context.Background())
+	return mcp.ListTools(ctx, c)
 }
 
 func oneLine(s string, n int) string {

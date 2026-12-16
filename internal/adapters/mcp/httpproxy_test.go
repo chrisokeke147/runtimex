@@ -281,6 +281,22 @@ func TestHTTPBatchedToolsRequestsRefused(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || len(srv.executed()) != 0 {
 		t.Fatalf("batched tools/call: HTTP %d, executed %v", resp.StatusCode, srv.executed())
 	}
+	// Resource reads and prompt fetches are screened, so they too are refused
+	// inside a batch rather than relayed unscreened.
+	for _, body := range []string{
+		`[{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"file:///x"}}]`,
+		`[{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"p"}}]`,
+	} {
+		req, _ := http.NewRequest(http.MethodPost, front.URL, strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("batched %s: HTTP %d, want 400", body, resp.StatusCode)
+		}
+	}
 }
 
 // The client's own credential for the MCP server is passed through; RuntimeX's

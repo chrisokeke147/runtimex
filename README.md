@@ -90,7 +90,7 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | Signed anchors (Ed25519, control-plane key) | ✅ `runtimex keygen` / `anchor -anchor-key` / `verify -anchor-key` |
 | Write-once anchors (S3 Object Lock, stdlib SigV4) | ✅ `runtimex anchor -s3-bucket` |
 | Approval delivery: channel-agnostic + WhatsApp OTP + inbound webhook | ✅ full loop tested |
-| Shared replay cache for multi-node (Redis) | ✅ `serve -redis` |
+| Shared replay cache and session-taint store for multi-node (Redis) | ✅ `serve -redis` (taint fails closed) |
 | Real HTTP execution for enrolled tools, routed per tenant | ✅ `admin upstream set` |
 | Provisioning, revocation and rotation (`runtimex admin`) with a hash-chained audit log | ✅ see [configuration](docs/configuration.md) |
 | Python SDK (zero-dependency client for `/v1/decide` + `/v1/execute`) | ✅ [`sdk/python`](sdk/python) |
@@ -98,7 +98,8 @@ The demo drives the real binary over HTTP. No security decision in it is mocked.
 | MCP proxy (manifest pinning, per-call authorization, result screening) | ✅ [`runtimex mcp`](docs/mcp.md) |
 | Operator dashboard (read-only, over the evidence log) | ✅ `runtimex dashboard` |
 | Prompt-injection detection: deterministic + async semantic, session taint (`/v1/inspect`) | ✅ [signal, not a verdict](docs/injection.md) |
-| MCP over Streamable HTTP (SSE-aware, per-session, DNS-rebinding defence) | ✅ `runtimex mcp http` |
+| MCP over Streamable HTTP (SSE-aware, per-session, DNS-rebinding defence) | ✅ `runtimex mcp http`, `mcp pin -upstream` |
+| MCP resources, prompts and sampling screened (secrets withheld, injection taints) | ✅ [docs/mcp.md](docs/mcp.md#resources-prompts-and-sampling) |
 
 ### Enforcement is per tool
 

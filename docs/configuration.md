@@ -26,7 +26,8 @@ production credentials, and none of the values below belong in source control.
 | `-db FILE` | SQLite file for durable state (keys, subjects, tools, grants, secrets, approvals) | in-memory, lost on restart |
 | `-evidence FILE` | Hash-chained decision evidence log | `runtimex-evidence.log` |
 | `-packs DIR` | Policy packs to load | `policies` |
-| `-redis ADDR` | Shared replay cache across multiple instances | in-process (single instance) |
+| `-redis ADDR` | Shared replay cache **and** session-taint store across multiple instances | in-process (single instance) |
+| `-taint-fail-open` | With `-redis`: treat an unreachable taint store as clean | off — an unreachable store counts as tainted, so sensitive actions need approval |
 | `RUNTIMEX_WHATSAPP_ACCOUNT_SID` | Twilio account SID | unset → no approval dispatch |
 | `RUNTIMEX_WHATSAPP_AUTH_TOKEN` | Twilio auth token | — |
 | `RUNTIMEX_WHATSAPP_FROM` | Sender, e.g. `whatsapp:+14155238886` | — |
@@ -242,3 +243,13 @@ clear. Keep it off the data-plane port agents reach.
 It does not show the monetary value of blocked actions: RuntimeX never stores
 action parameters, only their hash. Showing amounts would mean storing them —
 a privacy decision, not a display option.
+
+## 8. MCP proxy settings
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `RUNTIMEX_KEY` | `mcp run`, `mcp http` | Data-plane API key the proxy decides with |
+| `RUNTIMEX_SUBJECT` | `mcp run`, `mcp http` | Subject the agent acts for (or `-subject`) |
+| `RUNTIMEX_MCP_AUTH` | `mcp pin -upstream` | Full `Authorization` value for a remote MCP server that needs one, e.g. `Bearer ...` — that server's own credential, never a RuntimeX key |
+
+See [mcp.md](mcp.md) for the setup walk-through.

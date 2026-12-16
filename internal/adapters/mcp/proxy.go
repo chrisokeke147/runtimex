@@ -49,12 +49,18 @@ type Proxy struct {
 type session struct {
 	id       string // RuntimeX session key
 	mu       sync.Mutex
-	approved map[string]bool   // tools verified against their pins
-	pending  map[string]string // request id -> method, for response handling
+	approved map[string]bool    // tools verified against their pins
+	pending  map[string]request // request id -> what was asked, for response handling
+}
+
+// request is a client request whose response the proxy mediates.
+type request struct {
+	method string
+	target string // tool name, resource URI or prompt name
 }
 
 func newSession(id string) *session {
-	return &session{id: id, approved: map[string]bool{}, pending: map[string]string{}}
+	return &session{id: id, approved: map[string]bool{}, pending: map[string]request{}}
 }
 
 type message struct {
@@ -185,17 +191,32 @@ func (p *Proxy) fromClient(ctx context.Context, st *session, line []byte) (forwa
 		return line, nil // not ours to interpret; the server rejects malformed JSON-RPC
 	}
 	switch m.Method {
-	case "tools/list":
-		st.track(m.ID, m.Method)
+	case "tools/list", "resources/list", "resources/templates/list", "prompts/list":
+		st.track(m.ID, request{method: m.Method})
 	case "tools/call":
 		fwd, rep := p.authorize(ctx, st, m)
 		if rep != nil {
 			return nil, rep
 		}
-		st.track(m.ID, m.Method)
+		st.track(m.ID, request{method: m.Method, target: paramString(m.Params, "name")})
 		return fwd, nil
+	case "resources/read":
+		st.track(m.ID, request{method: m.Method, target: paramString(m.Params, "uri")})
+	case "prompts/get":
+		st.track(m.ID, request{method: m.Method, target: paramString(m.Params, "name")})
 	}
 	return line, nil
+}
+
+// paramString reads one string field of a request's params, or "".
+func paramString(params json.RawMessage, field string) string {
+	var m map[string]json.RawMessage
+	if json.Unmarshal(params, &m) != nil {
+		return ""
+	}
+	var v string
+	_ = json.Unmarshal(m[field], &v)
+	return v
 }
 
 // fromServer mediates one server message and returns what the client sees.
@@ -212,29 +233,40 @@ func (p *Proxy) fromServer(ctx context.Context, st *session, line []byte) []byte
 		st.approved = map[string]bool{}
 		st.mu.Unlock()
 		p.logf("tool list changed; approvals revoked until re-verified")
+	case m.Method == "sampling/createMessage" && len(m.ID) > 0:
+		// The server is asking the client's model to generate: its messages are
+		// text the model reads as if from the conversation. They are screened
+		// like any untrusted content, and the session tainted before the client
+		// acts on the request.
+		p.screenForInjection(ctx, st, "mcp://"+p.Pins.Server+"/sampling", m.Params, "sampling request")
 	case m.Method == "" && len(m.ID) > 0:
-		switch st.take(m.ID) {
+		req := st.take(m.ID)
+		switch req.method {
 		case "tools/list":
 			return p.filterToolList(st, m, line)
-		case "tools/call":
-			return p.screenResult(ctx, st, m, line)
+		case "tools/call", "resources/read", "prompts/get":
+			return p.screenResult(ctx, st, req, m, line)
+		case "resources/list", "resources/templates/list", "prompts/list":
+			// Names and descriptions in these lists reach the model. They are
+			// not pinned, so they are screened: an injection taints the session.
+			p.screenForInjection(ctx, st, "mcp://"+p.Pins.Server+"/"+req.method, m.Result, req.method+" result")
 		}
 	}
 	return line
 }
 
-func (st *session) track(id json.RawMessage, method string) {
+func (st *session) track(id json.RawMessage, r request) {
 	if len(id) == 0 {
 		return
 	}
 	st.mu.Lock()
-	st.pending[string(bytes.TrimSpace(id))] = method
+	st.pending[string(bytes.TrimSpace(id))] = r
 	st.mu.Unlock()
 }
 
-func (st *session) take(id json.RawMessage) string {
+func (st *session) take(id json.RawMessage) request {
 	if len(id) == 0 {
-		return ""
+		return request{}
 	}
 	key := string(bytes.TrimSpace(id))
 	st.mu.Lock()
@@ -359,10 +391,11 @@ func (p *Proxy) filterToolList(st *session, m message, line []byte) []byte {
 	return out
 }
 
-// screenResult withholds a tool result carrying a secret or card number, and
-// reports injection indicators to RuntimeX so the session is tainted before the
-// model's next action is decided.
-func (p *Proxy) screenResult(ctx context.Context, st *session, m message, line []byte) []byte {
+// screenResult screens the result of a tool call, resource read or prompt
+// fetch — content the model is about to read. A result carrying a secret or
+// card number is withheld; injection indicators are reported to RuntimeX so the
+// session is tainted before the model's next action is decided.
+func (p *Proxy) screenResult(ctx context.Context, st *session, req request, m message, line []byte) []byte {
 	if p.Screen == nil || len(m.Result) == 0 {
 		return line
 	}
@@ -376,27 +409,94 @@ func (p *Proxy) screenResult(ctx context.Context, st *session, m message, line [
 			injected = true
 		}
 	}
+	what := describe(req)
 	if injected {
 		// Synchronous on purpose: the taint must be in place before the client
 		// sees this result and the model chooses its next tool call.
-		if err := p.Decider.Inspect(ctx, st.id, "mcp://"+p.Pins.Server+"/result", string(m.Result)); err != nil {
-			p.logf("could not record injection indicators with RuntimeX: %v", err)
-		} else {
-			p.logf("tool result carried injection indicators; session tainted")
-		}
+		p.reportInjection(ctx, st, p.sourceURI(req), string(m.Result), what)
 	}
 	if !withhold {
 		return line
 	}
-	p.logf("withheld a tool result containing %s", strings.Join(classes, ","))
-	m.Result, _ = json.Marshal(map[string]any{
-		"content": []map[string]string{{"type": "text", "text": "RuntimeX withheld this tool's result because it contained sensitive material (" +
-			strings.Join(classes, ", ") + "). The action itself completed."}},
-		"isError": false,
-	})
+	p.logf("withheld a %s containing %s", what, strings.Join(classes, ","))
+	text := "RuntimeX withheld this " + what + " because it contained sensitive material (" + strings.Join(classes, ", ") + ")."
+	switch req.method {
+	case "tools/call":
+		m.Result, _ = json.Marshal(map[string]any{
+			"content": []map[string]string{{"type": "text", "text": text + " The action itself completed."}},
+			"isError": false,
+		})
+	case "resources/read":
+		m.Result, _ = json.Marshal(map[string]any{
+			"contents": []map[string]string{{"uri": req.target, "mimeType": "text/plain", "text": text}},
+		})
+	case "prompts/get":
+		m.Result, _ = json.Marshal(map[string]any{
+			"messages": []map[string]any{{"role": "user", "content": map[string]string{"type": "text", "text": text}}},
+		})
+	}
 	out, err := json.Marshal(m)
 	if err != nil {
-		return toolError(m.ID, "RuntimeX withheld this tool's result.")
+		return rpcError(m.ID, "RuntimeX withheld this "+what+".")
 	}
+	return out
+}
+
+// screenForInjection reports injection indicators in content the model will
+// read but that is not withheld (lists, sampling requests).
+func (p *Proxy) screenForInjection(ctx context.Context, st *session, uri string, content json.RawMessage, what string) {
+	if p.Screen == nil || len(content) == 0 {
+		return
+	}
+	for _, c := range p.Screen(string(content)) {
+		if strings.HasPrefix(c, "injection.") {
+			p.reportInjection(ctx, st, uri, string(content), what)
+			return
+		}
+	}
+}
+
+func (p *Proxy) reportInjection(ctx context.Context, st *session, uri, content, what string) {
+	if err := p.Decider.Inspect(ctx, st.id, uri, content); err != nil {
+		p.logf("could not record injection indicators in a %s with RuntimeX: %v", what, err)
+		return
+	}
+	p.logf("%s carried injection indicators; session tainted", what)
+}
+
+// sourceURI names where screened content came from, for the evidence record.
+func (p *Proxy) sourceURI(req request) string {
+	base := "mcp://" + p.Pins.Server
+	switch req.method {
+	case "resources/read":
+		if req.target != "" {
+			return req.target
+		}
+		return base + "/resources"
+	case "prompts/get":
+		return base + "/prompts/" + req.target
+	default:
+		return base + "/tools/" + req.target
+	}
+}
+
+func describe(req request) string {
+	switch req.method {
+	case "resources/read":
+		return "resource"
+	case "prompts/get":
+		return "prompt"
+	default:
+		return "tool result"
+	}
+}
+
+// rpcError is a JSON-RPC error response.
+func rpcError(id json.RawMessage, msg string) []byte {
+	out, _ := json.Marshal(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      id,
+		"error":   map[string]any{"code": -32603, "message": msg},
+	})
 	return out
 }

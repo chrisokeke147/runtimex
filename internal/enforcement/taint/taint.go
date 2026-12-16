@@ -40,7 +40,7 @@ const (
 
 // Store is an in-memory, TTL-bounded taint store. It is per process: in a
 // multi-instance deployment a taint recorded on one instance is not seen by
-// another (documented; a shared store is future work).
+// another. internal/adapters/redistaint is the shared equivalent.
 type Store struct {
 	mu      sync.Mutex
 	ttl     time.Duration

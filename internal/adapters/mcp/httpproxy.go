@@ -55,21 +55,8 @@ type HTTPOptions struct {
 
 // NewHTTPProxy builds an HTTP proxy in front of the upstream MCP endpoint.
 func NewHTTPProxy(core *Proxy, upstream string, o HTTPOptions) (*HTTPProxy, error) {
-	u, err := url.Parse(upstream)
-	if err != nil || u.Host == "" {
-		return nil, errors.New("mcp: the upstream must be an absolute URL")
-	}
-	if u.User != nil {
-		return nil, errors.New("mcp: the upstream URL must not carry credentials")
-	}
-	switch u.Scheme {
-	case "https":
-	case "http":
-		if !o.AllowInsecureHTTP || !loopbackHost(u.Hostname()) {
-			return nil, errors.New("mcp: the upstream must be https (plain http only for a loopback host in development)")
-		}
-	default:
-		return nil, errors.New("mcp: the upstream must be https")
+	if err := ValidateUpstream(upstream, o.AllowInsecureHTTP); err != nil {
+		return nil, err
 	}
 	rt := o.Transport
 	if rt == nil {
@@ -95,6 +82,30 @@ func NewHTTPProxy(core *Proxy, upstream string, o HTTPOptions) (*HTTPProxy, erro
 		idle:     o.IdleTimeout,
 		now:      time.Now,
 	}, nil
+}
+
+// ValidateUpstream checks a remote MCP server's endpoint: an absolute https URL
+// with no embedded credentials, or plain http to a loopback host when
+// allowInsecure is set (development only).
+func ValidateUpstream(upstream string, allowInsecure bool) error {
+	u, err := url.Parse(upstream)
+	if err != nil || u.Host == "" {
+		return errors.New("mcp: the upstream must be an absolute URL")
+	}
+	if u.User != nil {
+		return errors.New("mcp: the upstream URL must not carry credentials")
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if !allowInsecure || !loopbackHost(u.Hostname()) {
+			return errors.New("mcp: the upstream must be https (plain http only for a loopback host in development)")
+		}
+		return nil
+	default:
+		return errors.New("mcp: the upstream must be https")
+	}
 }
 
 func loopbackHost(host string) bool {
@@ -209,8 +220,8 @@ func (h *HTTPProxy) post(w http.ResponseWriter, r *http.Request, sid string) {
 			return
 		}
 		for _, m := range batch {
-			if strings.HasPrefix(m.Method, "tools/") {
-				writeRPCError(w, nil, -32600, "RuntimeX: batched tools requests are not accepted; send them individually")
+			if mediated(m.Method) {
+				writeRPCError(w, nil, -32600, "RuntimeX: batched tools, resources and prompts requests are not accepted; send them individually")
 				return
 			}
 		}
@@ -410,4 +421,15 @@ func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, msg stri
 		"jsonrpc": "2.0", "id": id,
 		"error": map[string]any{"code": code, "message": msg},
 	})
+}
+
+// mediated reports whether the proxy inspects requests of this method (or
+// their responses), so it must never see them inside a batch.
+func mediated(method string) bool {
+	for _, prefix := range []string{"tools/", "resources/", "prompts/"} {
+		if strings.HasPrefix(method, prefix) {
+			return true
+		}
+	}
+	return false
 }

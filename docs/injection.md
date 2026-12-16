@@ -100,10 +100,32 @@ runtimex serve -db rtx.db ...
   availability. Deterministic detection and decisions carry on.
 - **Direction:** a classifier can only make RuntimeX stricter.
 
+## Several instances: the shared taint store
+
+By default taint lives in each `serve` process's memory. Behind a load balancer
+the agent's read and its next action can land on different instances, so run
+every instance with the same Redis:
+
+```bash
+runtimex serve -db rtx.db -redis redis.internal:6379 ...
+```
+
+`-redis` then holds both the replay cache and the taint store. A taint recorded
+through `/v1/inspect` (or the MCP proxy) on one instance makes decisions on
+every other instance stricter — tested end to end with two gateways.
+
+**If Redis is unreachable, the store fails closed:** RuntimeX cannot know
+whether the session read poisoned content, so it treats it as if it had
+(`CONTEXT.SESSION_TAINTED`, class `taint.store_unavailable`). Sensitive actions
+then need approval until Redis is back; low-sensitivity actions are unaffected.
+Each lookup waits at most 2 seconds. `-taint-fail-open` makes an unreachable
+store read as clean instead, for deployments that prefer availability; either
+way the error is logged.
+
 ## Limits
 
-- Taint is per process. With several `serve` instances, a taint recorded on one
-  is not seen by the others (a shared store is future work).
+- Without `-redis`, taint is per process: with several instances, a taint
+  recorded on one is not seen by the others.
 - Taint relies on your integration passing the same `session` (or subject) to
   `inspect` and `decide`. It is your application code, not the model, that does
   this — but an integration that omits it gets no taint.

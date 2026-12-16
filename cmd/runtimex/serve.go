@@ -15,6 +15,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/runtimex/runtimex/internal/adapters/redisreplay"
+	"github.com/runtimex/runtimex/internal/adapters/redistaint"
 	"github.com/runtimex/runtimex/internal/core/actioncontract"
 	"github.com/runtimex/runtimex/internal/core/principal"
 	"github.com/runtimex/runtimex/internal/core/tool"
@@ -37,7 +38,8 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	packsDir := fs.String("packs", "policies", "directory to load policy packs from")
 	evidencePath := fs.String("evidence", "runtimex-evidence.log", "path to the evidence chain log")
 	dbPath := fs.String("db", "", "SQLite file for durable state; in-memory (lost on restart) when empty")
-	redisAddr := fs.String("redis", "", "Redis address for a shared replay cache; in-process (single-instance) when empty")
+	redisAddr := fs.String("redis", "", "Redis address for a shared replay cache and session-taint store; in-process (single-instance) when empty")
+	taintFailOpen := fs.Bool("taint-fail-open", false, "with -redis: treat an unreachable taint store as untainted (default: tainted, so sensitive actions need approval)")
 	seed := fs.String("seed", "", "seed a development scenario (\"try-wallet\"); no seeding when empty")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -111,6 +113,10 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 	// A shared cache is what makes replay protection hold across multiple
 	// gateway instances behind a load balancer.
 	var replayCache pdp.ReplayCache
+	// Session taint: content flagged at /v1/inspect makes the session's later
+	// decisions stricter. Shared via Redis with -redis, so every instance sees
+	// every taint; per process otherwise. See docs/injection.md.
+	var taints taintStore = taint.New()
 	if *redisAddr != "" {
 		client := redis.NewClient(&redis.Options{Addr: *redisAddr})
 		if err := client.Ping(context.Background()).Err(); err != nil {
@@ -120,12 +126,15 @@ func cmdServe(args []string, out, errOut io.Writer) error {
 		replayCache = redisreplay.New(client, redisreplay.OnError(func(e error) {
 			logger.Error("replay cache error (degraded to fail-open)", "error", e)
 		}))
-		fmt.Fprintf(out, "shared replay cache at %s\n", *redisAddr)
+		taintOpts := []redistaint.Option{redistaint.OnError(func(e error) {
+			logger.Error("session-taint store error", "error", e, "fail_open", *taintFailOpen)
+		})}
+		if *taintFailOpen {
+			taintOpts = append(taintOpts, redistaint.FailOpen())
+		}
+		taints = redistaint.New(client, taintOpts...)
+		fmt.Fprintf(out, "shared replay cache and session-taint store at %s\n", *redisAddr)
 	}
-
-	// Session taint: content flagged at /v1/inspect makes the session's later
-	// decisions stricter. Per process; see docs/injection.md.
-	taints := taint.New()
 
 	pdpOpts := pdp.Options{
 		Registry:  registry,
@@ -452,4 +461,11 @@ func (demoUpstream) Call(_ context.Context, ac actioncontract.ActionContract, cr
 	brokered := cred == seedWalletSecret
 	body := fmt.Sprintf(`{"executed":%q,"credential_was_brokered":%t}`, ac.Qualified(), brokered)
 	return credentials.Result{Status: 200, Body: []byte(body)}, nil
+}
+
+// taintStore is a session-taint store: in-process (taint.Store) or shared
+// (redistaint.Store).
+type taintStore interface {
+	pdp.SessionTaint
+	gateway.TaintMarker
 }

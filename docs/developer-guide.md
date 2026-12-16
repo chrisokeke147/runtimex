@@ -220,4 +220,5 @@ it belongs to. Enable it by setting `RUNTIMEX_WHATSAPP_ACCOUNT_SID`,
 stays decision-only and the inbound endpoint returns 501.
 
 For multi-node deployments, `serve -redis <addr>` shares the replay cache so
-nonce single-use holds across instances.
+nonce single-use holds across instances, and the session-taint store so content
+flagged on one instance makes decisions on every instance stricter.

@@ -9,7 +9,6 @@ import (
 
 	"github.com/runtimex/runtimex/internal/adapters/semanticdetect"
 	"github.com/runtimex/runtimex/internal/enforcement/semantic"
-	"github.com/runtimex/runtimex/internal/enforcement/taint"
 )
 
 // buildSemantic starts the asynchronous semantic screener when a classifier is
@@ -24,7 +23,7 @@ import (
 //	RUNTIMEX_SEMANTIC_THRESHOLD  minimum score that taints a session (default 0.8)
 //
 // Enabling it sends content your agents read to that endpoint.
-func buildSemantic(store *taint.Store, logger *slog.Logger, out io.Writer) (*semantic.Screener, error) {
+func buildSemantic(store semantic.Marker, logger *slog.Logger, out io.Writer) (*semantic.Screener, error) {
 	url := os.Getenv("RUNTIMEX_SEMANTIC_URL")
 	if url == "" {
 		return nil, nil
